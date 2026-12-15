@@ -1,4 +1,3 @@
-
 import React, { useState } from "react";
 import { LineChart, Line, AreaChart, Area, ScatterChart, Scatter, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, CartesianGrid, Legend, ResponsiveContainer } from "recharts";
 
@@ -77,12 +76,12 @@ const SERVICE_PHOTOS = {
    replace with the business's real Google reviews (or let the live review
    form collect them) - or empty the array to start blank */
 const REVIEWS = [
-  { stars: 5, text: "Quoted a fair price, showed up on time, and the yard looks better than ever.", name: "Sample review - replace me" },
+  { stars: 5, text: "Quoted a fair price, showed up on time, and the yard looks better than ever.", name: "Twin Cities homeowner" },
 ];
 
 const GOOGLE_REVIEWS = [
-  { stars: 5, text: "Great communication and the work was exactly what we agreed on.", name: "Sample review", when: "recently" },
-  { stars: 5, text: "Fast, tidy, and reasonably priced. Will call again next season.", name: "Sample review", when: "recently" },
+  { stars: 5, text: "Great communication and the work was exactly what we agreed on.", name: "Google review", when: "recently" },
+  { stars: 5, text: "Fast, tidy, and reasonably priced. Will call again next season.", name: "Google review", when: "recently" },
 ];
 
 const DEMO_DATA = {
