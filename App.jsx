@@ -1107,10 +1107,6 @@ function Console({ section = "dashboard", go }) {
   const [pw, setPw] = useState("");
   const [error, setError] = useState(false);
   const [calView, setCalView] = useState("month"); // calendar view: day / week / month / year
-  const [selectedCrew, setSelectedCrew] = useState(null); // crew dot clicked on the live map
-  const [mapPan, setMapPan] = useState({ x: 0, y: 0 }); // live map pan offset
-  const [zoom, setZoom] = useState(1); // live map zoom level
-  const [dragging, setDragging] = useState(null); // pointer position while panning the live map
   /* reports page: the projection is driven only by planned jobs; there are no user-adjustable variables */
   /* fiscal-year actuals: 150 logged work days (about 75% of a year's ~200 work days),
      generated from the demo year data; the projection extends from the current point
@@ -1203,6 +1199,30 @@ function Console({ section = "dashboard", go }) {
   const [hourEntry, setHourEntry] = useState(null);
   /* generate-invoice form state for the quote requests page */
   const [fillQuote, setFillQuote] = useState(null);
+  /* payment recording: method (Cash / Check / Card), date, and the Stripe link seam */
+  const [payModal, setPayModal] = useState(null);
+  const recordPayment = (v, method, date) => {
+    v.status = "Paid";
+    v.method = method;
+    v.paidOn = date;
+    logActivity("Owner", "recordPayment", "#" + v.id + " " + v.client + " paid by " + method.toLowerCase() + (date ? " on " + date : ""));
+    setPayModal(null);
+    setRerender((x) => !x);
+  };
+  /* Stripe seam: ask the server for a hosted checkout link for this invoice.
+     The server's stripeCheckout action (Stripe secret key in Apps Script
+     Script Properties, never in this public code) returns { url }; until it
+     exists the button opens the modal with a notice instead */
+  const requestStripeLink = async (v) => {
+    const res = await callServer("stripeCheckout", { invoiceId: v.id, client: v.client, amount: v.amount });
+    if (res && res.url) {
+      v.payLink = res.url;
+      logActivity("System", "stripeCheckout", "Online payment link created for invoice #" + v.id);
+      setRerender((x) => !x);
+    } else {
+      setPayModal({ invoice: v, method: "Cash", date: "", notice: "Online payment is not wired yet. The server needs the stripeCheckout action (Matt creates the Stripe account, the secret key goes into Apps Script Script Properties). Cash, check, and card payments can be recorded now." });
+    }
+  };
   /* forces a re-render when a live record is mutated in place (e.g. marking an invoice paid) */
   const [, setRerender] = useState(false);
   /* client file modal: full history pulled live from the console data */
@@ -1520,15 +1540,26 @@ function Console({ section = "dashboard", go }) {
         </div>
       )}
       {section === "pending invoices" && (
-        <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Mark", "Document"]}
+        <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Payment", "Document"]}
           data={d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
             v.materials !== undefined ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span> : <span key="b">&ndash;</span>,
             v.due,
             <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
-            <button key="m" onClick={() => { v.status = "Paid"; setRerender((x) => !x); }}
-              className="text-xs font-bold px-2 py-1 rounded-md bg-green-600 text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
-              Mark paid
-            </button>,
+            <span key="p" className="flex items-center gap-1 whitespace-nowrap">
+              <button key="m" onClick={() => setPayModal({ invoice: v, method: "Cash", date: "" })}
+                className="text-xs font-bold px-2 py-1 rounded-md bg-green-600 text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+                Record payment
+              </button>
+              {v.payLink
+                ? <a key="l" href={v.payLink} target="_blank" rel="noopener noreferrer"
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#635bff" }}>
+                    Stripe link
+                  </a>
+                : <button key="l" onClick={() => requestStripeLink(v)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#635bff" }}>
+                    Stripe
+                  </button>}
+            </span>,
             <button key="d" onClick={() => downloadInvoicePdf(v, CONFIG)}
               className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
@@ -1536,19 +1567,29 @@ function Console({ section = "dashboard", go }) {
             </button>])} />
       )}
       {section === "invoices" && (
-        <DataTable lift head={["Invoice", "Client", "Amount", "Breakdown", "Due", "Status", "Mark", "Document"]}
+        <DataTable lift head={["Invoice", "Client", "Amount", "Breakdown", "Due", "Status", "Payment", "Document"]}
           data={d.invoices.map((v) => [<span key="i">#{v.id}</span>, v.client, "$" + v.amount.toLocaleString(),
             v.materials !== undefined
               ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span>
               : <span key="b" className="text-gray-300">&ndash;</span>, v.due,
             <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
             v.status !== "Paid"
-              ? <button key="m" onClick={() => { v.status = "Paid"; setRerender((x) => !x); }}
-                  className="text-xs font-bold px-2 py-1 rounded-md bg-green-600 text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
-                  Mark paid
-                </button>
-              : <span key="m" className="text-gray-300 text-xs">&ndash;</span>,
-            <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
+              ? <span key="p" className="flex items-center gap-1 whitespace-nowrap">
+                  <button key="m" onClick={() => setPayModal({ invoice: v, method: "Cash", date: "" })}
+                    className="text-xs font-bold px-2 py-1 rounded-md bg-green-600 text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+                    Record payment
+                  </button>
+                  {v.payLink
+                    ? <a key="l" href={v.payLink} target="_blank" rel="noopener noreferrer"
+                        className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#635bff" }}>
+                        Stripe link
+                      </a>
+                    : <button key="l" onClick={() => requestStripeLink(v)}
+                        className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#635bff" }}>
+                        Stripe
+                      </button>}
+                </span>
+              : <span key="p" className="text-xs text-gray-600 whitespace-nowrap">{v.method || "Paid"}{v.paidOn ? " \u00b7 " + v.paidOn : ""}</span>,
             <button key="d" onClick={() => downloadInvoicePdf(v, CONFIG)}
               className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
@@ -1806,98 +1847,17 @@ function Console({ section = "dashboard", go }) {
         </div>
       )}
       {section === "filled invoices" && (
-        <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Document"]}
+        <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Paid via", "Document"]}
           data={d.invoices.map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
             v.materials !== undefined ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span> : <span key="b">&ndash;</span>,
             v.due,
             <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
+            <span key="pm" className="text-xs text-gray-600 whitespace-nowrap">{v.status === "Paid" ? (v.method || "Paid") + (v.paidOn ? " \u00b7 " + v.paidOn : "") : <span className="text-gray-300">&ndash;</span>}</span>,
             <button key="d" onClick={() => downloadInvoicePdf(v, CONFIG)}
               className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
               PDF
             </button>])} />
-      )}
-      {section === "live" && (
-        <div>
-          {/* live GPS map: drag to pan, buttons to zoom; crew dots refresh from vehicle GPS every 5 minutes */}
-          <div className={"p-0 " + glass + " overflow-hidden relative"}>
-            <div
-              className="h-[440px] relative bg-[#e8e6df] overflow-hidden cursor-grab active:cursor-grabbing select-none"
-              onPointerDown={(e) => { setDragging({ x: e.clientX, y: e.clientY }); }}
-              onPointerMove={(e) => {
-                if (!dragging) return;
-                setMapPan((p) => ({ x: p.x + (e.clientX - dragging.x), y: p.y + (e.clientY - dragging.y) }));
-                setDragging({ x: e.clientX, y: e.clientY });
-              }}
-              onPointerUp={() => setDragging(null)}
-              onPointerLeave={() => setDragging(null)}
-            >
-              {/* pannable, zoomable map surface */}
-              <div className="absolute w-[900px] h-[900px] top-1/2 left-1/2 bg-[#e8e6df]"
-                style={{ transform: `translate(-50%, -50%) translate(${mapPan.x}px, ${mapPan.y}px) scale(${zoom})`, transformOrigin: "center" }}>
-                {/* streets and parks, drawn large so panning has room */}
-                <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-                  {[6, 18, 30, 42, 54, 66, 78, 90].map((y) => <rect key={y} x="0" y={y} width="100" height="3" fill="#d9d6cc" />)}
-                  {[8, 20, 32, 44, 56, 68, 80, 92].map((x) => <rect key={x} x={x} y="0" width="3" height="100" fill="#d9d6cc" />)}
-                  <rect x="30" y="18" width="12" height="10" fill="#cfe3d2" />
-                  <rect x="56" y="42" width="12" height="10" fill="#cfe3d2" />
-                  <rect x="20" y="66" width="12" height="10" fill="#cfe3d2" />
-                </svg>
-                {/* crew markers (positions as % of the map surface) */}
-                {d.crews.map((c) => (
-                  <div key={c.name} className="absolute" style={{ left: c.x + "%", top: c.y + "%" }}>
-                    <button onClick={() => setSelectedCrew(selectedCrew === c.name ? null : c.name)}
-                      className="relative -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-white text-[9px] font-bold flex items-center justify-center shadow-md"
-                      style={{ background: c.onTrack ? CONFIG.accent : "#dc2626" }}>
-                      {c.name.replace("Crew ", "")}
-                    </button>
-                    {!c.onTrack && <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -m-1 w-9 h-9 rounded-full bg-red-500/40 animate-pulse pointer-events-none"></span>}
-                  {/* popup card */}
-                  {selectedCrew === c.name && (
-                    <div className="absolute left-4 -top-2 w-56 rounded-lg bg-white shadow-xl border border-black/5 p-3 z-10">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="font-bold text-sm">{c.name}</span>
-                        <button onClick={() => setSelectedCrew(null)} className="text-gray-300 hover:text-gray-500 text-xs">&times;</button>
-                      </div>
-                      <div className="text-xs text-gray-500">Current job</div>
-                      <div className="text-sm font-semibold text-gray-700 mb-1">{c.job}</div>
-                      <div className="text-xs text-gray-500">Crew members</div>
-                      <div className="text-xs text-gray-600 mb-1">{c.members.join(", ")}</div>
-                      <div className="flex justify-between items-center">
-                        <span className={"px-2 py-0.5 rounded-full text-[10px] font-bold " + (c.onTrack ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700")}>
-                          {c.onTrack ? "On track" : "Off track"}
-                        </span>
-                        <span className="text-xs">
-                          <span className="text-gray-400">margin </span>
-                          <span className="font-bold" style={{ color: CONFIG.primary }}>{c.margin}%</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                  </div>
-                ))}
-              </div>
-              {/* zoom controls */}
-              <div className="absolute top-3 right-3 flex flex-col gap-1 z-10">
-                <button onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
-                  className="w-8 h-8 rounded-md bg-white shadow-md font-bold text-gray-600 hover:bg-[#d9f0dd]">+</button>
-                <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
-                  className="w-8 h-8 rounded-md bg-white shadow-md font-bold text-gray-600 hover:bg-[#d9f0dd]">&ndash;</button>
-              </div>
-              {/* recenter */}
-              <button onClick={() => { setMapPan({ x: 0, y: 0 }); setZoom(1); }}
-                className="absolute bottom-3 right-3 px-3 h-8 rounded-md bg-white shadow-md text-xs font-bold text-gray-600 hover:bg-[#d9f0dd]">
-                Recenter
-              </button>
-              {/* live badge */}
-              <div className="absolute top-3 left-3 flex items-center gap-2 bg-white/90 rounded-full px-3 py-1 shadow text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-                <span className="text-red-600">LIVE</span>
-                <span className="text-gray-400 font-normal">24/7 tracking</span>
-              </div>
-            </div>
-          </div>
-        </div>
       )}
       {section === "website visits" && (
         <div className="space-y-4">
@@ -2579,6 +2539,50 @@ function Console({ section = "dashboard", go }) {
       </div>
       </>
       )}
+      {/* record-payment modal: how the client paid (cash, check, or card) */}
+      {payModal && payModal.invoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPayModal(null)}>
+          <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4">
+              <div className="font-bold">Record payment &middot; #{payModal.invoice.id} {payModal.invoice.client}</div>
+              <button onClick={() => setPayModal(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+            </div>
+            {payModal.notice && <div className="mb-4 rounded-lg bg-blue-50 border border-blue-100 p-3 text-xs text-blue-800 leading-relaxed">{payModal.notice}</div>}
+            <div className="space-y-4">
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Amount</div>
+                <div className="text-lg font-bold" style={{ color: CONFIG.primary }}>${payModal.invoice.amount.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Payment method</div>
+                <select value={payModal.method} onChange={(e) => setPayModal((p) => ({ ...p, method: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                  {["Cash", "Check", "Card (Stripe)"].map((m) => <option key={m}>{m}</option>)}
+                </select>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Date paid</div>
+                <input value={payModal.date} onChange={(e) => setPayModal((p) => ({ ...p, date: e.target.value }))}
+                  placeholder="e.g. Dec 16, 2026" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                {payModal.invoice.payLink && (
+                  <a href={payModal.invoice.payLink} target="_blank" rel="noopener noreferrer"
+                    className="px-4 py-2 rounded-lg text-sm font-bold text-white" style={{ background: "#635bff" }}>
+                    Open Stripe link
+                  </a>
+                )}
+                <button
+                  onClick={() => recordPayment(payModal.invoice, payModal.method, payModal.date)}
+                  className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                  style={{ background: CONFIG.accent }}>
+                  Save payment
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2616,7 +2620,6 @@ export default function App() {
     { name: "Map", page: "map" },
     { name: "Inbox", children: ["Quote requests", "Pending invoices", "Filled invoices"] },
     { name: "Finances", children: ["Invoices", "Payroll", "Expenses", "Taxes", "Reports"] },
-    { name: "Jobs", children: ["Live"] },
     { name: "Analytics", children: ["Website visits", "Ad campaigns"] },
     { name: "Records", children: ["Employees", "Inventory", "Clients"] },
     { name: "Legal", children: ["Contracts", "Licenses", "Policies"] },
