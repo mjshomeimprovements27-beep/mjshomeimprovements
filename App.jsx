@@ -393,7 +393,7 @@ function Hero({ wide }) {
   return (
     <div className="relative h-[480px] w-full rounded-xl overflow-hidden shadow-lg mb-8 -mx-10 group cursor-pointer" onClick={(e) => { if (e.target.tagName !== "INPUT") e.currentTarget.querySelector("input.hero-photo").click(); }}>
       {img ? (
-        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 30%" }} />
+        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 15%" }} />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-100" style={{ background: `linear-gradient(160deg, ${CONFIG.primary}, ${CONFIG.accent})` }}>
           <div className="text-4xl mb-2">&#128247;</div>
@@ -545,13 +545,14 @@ function Services({ go }) {
           <div className="min-w-0 flex-1">
             <div className="font-bold">{s.name}{s.base && <span className="text-gray-400 font-normal text-sm"> ({s.base})</span>}</div>
             <p className="text-gray-500 text-sm">{s.desc}</p>
-            {/* jumps to the quote form with this service already selected */}
-            <button type="button" onClick={() => go && go(s.name)}
-              className="mt-2 text-xs font-bold text-white rounded-full px-4 py-1.5 shadow-sm hover:scale-105 transition-transform"
-              style={{ background: CONFIG.accent }}>
-              Get a free quote
-            </button>
           </div>
+          {/* bigger quote button anchored at the right end of the card,
+              pre-selects this service on the quote form */}
+          <button type="button" onClick={() => go && go(s.name)}
+            className="shrink-0 text-white font-bold text-base px-6 py-3 rounded-xl shadow-md hover:scale-105 transition-transform whitespace-nowrap"
+            style={{ background: CONFIG.accent }}>
+            Get a free quote
+          </button>
         </div>
       ))}
     </div>
@@ -2333,6 +2334,15 @@ export default function App() {
       {/* Main content - same structure as the original sidebar layout;
           on the console page the content scrolls within the viewport box */}
       <main className={"relative z-0 flex-1 p-10 transition-all duration-200 " + (page === "console" ? "h-screen overflow-y-auto" : "")} style={{ marginLeft: open ? 240 : 56 }}>
+        {/* floating quote button: fixed in the upper-right corner on every
+            customer page, stays put while the page scrolls */}
+        {page !== "console" && (
+          <button type="button" onClick={() => goQuote()}
+            className="fixed top-4 right-4 z-40 text-white font-bold text-sm px-6 py-3 rounded-xl shadow-lg hover:scale-105 transition-transform"
+            style={{ background: CONFIG.accent }}>
+            Get a Free Quote
+          </button>
+        )}
         {PAGES[page]}
         {page !== "about" && page !== "console" && <Footer />}
       </main>
