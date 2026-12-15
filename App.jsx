@@ -1255,6 +1255,9 @@ function Console({ section = "dashboard", go }) {
     v.method = method;
     v.paidOn = date;
     logActivity("Owner", "recordPayment", "#" + v.id + " " + v.client + " paid by " + method.toLowerCase() + (date ? " on " + date : ""));
+    /* server rows (real jobs from the Completed tab) also record the payment
+       on the sheet via the tokened markPaid action */
+    if (v.server && SESSION && CONFIG.backendUrl) callServer("markPaid", { id: v.id, method: method });
     setPayModal(null);
     setRerender((x) => !x);
   };
@@ -1381,11 +1384,56 @@ function Console({ section = "dashboard", go }) {
      entry is controlled at the App level through the server's login action
      (the redundant local gate with the public "TEST" string was removed) */
   const d = api("dashboard", {});
+  /* ===== STAGE ONE SERVER HYDRATION (Dec 15 2026) =====
+     With an active session the console reads the real business data from the
+     MJ Data Server: tbq = new quote requests, done = completed jobs (become
+     the invoice list), clients = the Clients tab, expensesView = the Expenses
+     tab. Server rows JOIN the local ones (server JobIDs are small numbers,
+     locally generated invoices use 3000+ ids, so there are no collisions);
+     duplicate requests are deduped by client name. */
+  const TAX_RATE = 0.09875; // St. Paul sales tax, same as the server's jobTotals
+  const [srv, setSrv] = useState(null);
+  React.useEffect(() => {
+    if (!SESSION || !CONFIG.backendUrl) return;
+    let alive = true;
+    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {})])
+      .then(([reqs, jobs, cls, exps]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [] }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const fmtDay = (v) => { const dte = v ? new Date(v) : null; return dte && !isNaN(dte) ? dte.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : String(v || ""); };
+  const serverRequests = (srv ? srv.reqs : []).map((r, i) => ({
+    id: r.JobID || 2000 + i, client: r.Name, service: String(r.Services || "").split(", ").filter(Boolean).join(", "),
+    note: r.Details || "", when: fmtDay(r.Timestamp), property: r.Address || "no address given",
+    timeline: r.WantedBy || "flexible", budget: r.Urgency || "not specified",
+    contact: [r.Phone, r.Email].filter(Boolean).join(" \u00b7 ") || "no contact info",
+    ts: r.Timestamp, name: r.Name, server: true }));
+  const serverInvoices = (srv ? srv.jobs : []).map((j) => {
+    const total = (Number(j.laborEst) || 0) + (Number(j.actualMaterials) || Number(j.materialsEst) || 0) + (Number(j.actualGas) || Number(j.gasEst) || 0);
+    const tax = j.taxExempt ? 0 : Math.round(total * TAX_RATE * 100) / 100;
+    return { id: j.id, client: j.client, services: (j.services || []).join(", "), amount: Math.round((total + tax) * 100) / 100,
+      status: j.paidDate ? "Paid" : "Unpaid", method: j.paidMethod || "", paidOn: j.paidDate ? fmtDay(j.paidDate) : "",
+      due: j.completedDate ? fmtDay(j.completedDate) : "", server: true };
+  });
+  const reqList = serverRequests.concat(d.requests.filter((r) => !serverRequests.some((s) => s.client && r.client === s.client)));
+  const invList = serverInvoices.concat(d.invoices);
+  /* server clients + expenses hydrate the editable lists once, keeping any
+     purely local rows; sheet rows are recognizable by their serverId */
+  React.useEffect(() => {
+    if (!srv || !srv.clients.length) return;
+    setClients((list) => srv.clients.map((c) => ({ name: c.Name, phone: c.Phone, email: c.Email, address: c.Address, status: c.Status || "One Time", source: c.Source || "", optin: !!c.optin, notes: c.Notes || "", last: null, visits2026: 0 })).concat(list.filter((x) => !srv.clients.some((c) => c.Name === x.name))));
+    // eslint-disable-next-line
+  }, [srv]);
+  React.useEffect(() => {
+    if (!srv || !srv.expenses.length) return;
+    setExpenses((list) => srv.expenses.map((e) => ({ date: fmtDay(e.Date), vendor: e.Vendor || "", category: e.Category || "Other", amount: Number(e.Amount) || 0, description: e.Description || "", method: e.Method || "", pic: null, serverId: e.ID })).concat(list.filter((x) => !x.serverId)));
+    // eslint-disable-next-line
+  }, [srv]);
   const kpi = [
     { label: "Revenue (YTD)", value: "$" + d.year.reduce((s, m) => s + m.revenue, 0).toLocaleString() },
     { label: "Jobs completed", value: String(d.year.reduce((s, m) => s + m.jobs, 0)) },
-    { label: "Pending invoices", value: String(d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").length) },
-    { label: "Unpaid invoices", value: "$" + d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").reduce((s, v) => s + v.amount, 0).toLocaleString() },
+    { label: "Pending invoices", value: String(invList.filter((v) => v.status === "Unpaid" || v.status === "Overdue").length) },
+    { label: "Unpaid invoices", value: "$" + invList.filter((v) => v.status === "Unpaid" || v.status === "Overdue").reduce((s, v) => s + v.amount, 0).toLocaleString() },
   ];
   const statusColor = { New: "bg-blue-100 text-blue-700", Quoted: "bg-yellow-100 text-yellow-700", Scheduled: "bg-purple-100 text-purple-700", Completed: "bg-green-100 text-green-700" };
   const max = Math.max(1, ...d.year.map((m) => m.revenue));
@@ -1473,7 +1521,7 @@ function Console({ section = "dashboard", go }) {
       )}
       {section === "quote requests" && (
         <div className="space-y-4">
-          {d.requests.map((r) => (
+          {reqList.map((r) => (
             <div key={r.id} className={"p-5 " + glass}>
               <div className="flex justify-between items-baseline">
                 <span className="font-bold">#{r.id} &middot; {r.client}</span>
@@ -1556,7 +1604,11 @@ function Console({ section = "dashboard", go }) {
                         const req = fillQuote.req;
                         const total = fillQuote.materials + fillQuote.labor + fillQuote.retainer;
                         const invoiceId = 3000 + liveInvoices.length + 1;
-                        /* the request is removed: the invoice now carries it */
+                        /* the request is removed: the invoice now carries it.
+                           A server request (from the Requests sheet) is also
+                           marked Dismissed there via the tokened dismiss
+                           action, so the sheet and the console stay in sync */
+                        if (req.server && SESSION && CONFIG.backendUrl && req.ts) callServer("dismiss", { ts: new Date(req.ts).getTime(), name: req.name });
                         const idx = liveRequests.indexOf(req);
                         if (idx > -1) liveRequests.splice(idx, 1);
                         addJobToCalendar(req.client, req.service, fillQuote.scheduled);
@@ -1591,7 +1643,7 @@ function Console({ section = "dashboard", go }) {
       )}
       {section === "pending invoices" && (
         <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Payment", "Document"]}
-          data={d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
+          data={invList.filter((v) => v.status === "Unpaid" || v.status === "Overdue").map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
             v.materials !== undefined ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span> : <span key="b">&ndash;</span>,
             v.due,
             <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
@@ -1618,7 +1670,7 @@ function Console({ section = "dashboard", go }) {
       )}
       {section === "invoices" && (
         <DataTable lift head={["Invoice", "Client", "Amount", "Breakdown", "Due", "Status", "Payment", "Document"]}
-          data={d.invoices.map((v) => [<span key="i">#{v.id}</span>, v.client, "$" + v.amount.toLocaleString(),
+          data={invList.map((v) => [<span key="i">#{v.id}</span>, v.client, "$" + v.amount.toLocaleString(),
             v.materials !== undefined
               ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span>
               : <span key="b" className="text-gray-300">&ndash;</span>, v.due,
@@ -1760,7 +1812,7 @@ function Console({ section = "dashboard", go }) {
       {section === "taxes" && (() => {
         /* tax summary computed live from the actual console data:
            paid invoices, logged expenses, and payroll from crew hours */
-        const paidRevenue = liveInvoices.filter((v) => v.status === "Paid").reduce((s, v) => s + v.amount, 0);
+        const paidRevenue = invList.filter((v) => v.status === "Paid").reduce((s, v) => s + v.amount, 0);
         const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
         const payroll = Math.round(crewHours.reduce((s, h) => { const e = employees.find((x) => x.name === h.who); return s + h.hours * (e ? e.pay : 0); }, 0));
         const profit = paidRevenue - totalExpenses - payroll;
@@ -1838,7 +1890,7 @@ function Console({ section = "dashboard", go }) {
           {(() => {
             const avgMonth = d.year.reduce((s, m) => s + m.revenue, 0) / d.year.length;
             const pipeline = liveQuotes.reduce((s, q) => s + (q.status === "New" || q.status === "Quoted" ? q.total : 0), 0)
-              + liveRequests.length * Math.round(avgMonth * 0.15);
+              + reqList.length * Math.round(avgMonth * 0.15);
             const projected = Math.round((avgMonth + pipeline * 0.5) / 100) * 100;
             return (
               <div className={"p-5 " + glass + " border-l-4"} style={{ borderColor: CONFIG.accent }}>
@@ -1980,7 +2032,7 @@ function Console({ section = "dashboard", go }) {
       )}
       {section === "filled invoices" && (
         <DataTable lift head={["Invoice", "Client", "Client status", "Amount", "Breakdown", "Due", "Status", "Paid via", "Document"]}
-          data={d.invoices.map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
+          data={invList.map((v) => [<span key="i">#{v.id}</span>, v.client, <ClientTag key="ct" name={v.client} />, "$" + v.amount.toLocaleString(),
             v.materials !== undefined ? <span key="b" className="text-[11px] text-gray-500 whitespace-nowrap">M ${v.materials.toLocaleString()} &middot; L ${v.labor.toLocaleString()} &middot; R ${v.retainer.toLocaleString()}</span> : <span key="b">&ndash;</span>,
             v.due,
             <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (v.status === "Paid" ? "bg-green-100 text-green-700" : v.status === "Unpaid" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700")}>{v.status}</span>,
@@ -2370,9 +2422,9 @@ function Console({ section = "dashboard", go }) {
                 </div>
                 <div className="border-t border-black/10 pt-3">
                   <div className="text-xs font-bold text-gray-500 uppercase mb-2">Invoices</div>
-                  {liveInvoices.filter((v) => v.client === clientFile.name).length === 0 ? (
+                  {invList.filter((v) => v.client === clientFile.name).length === 0 ? (
                     <p className="text-sm text-gray-400">No invoices yet.</p>
-                  ) : liveInvoices.filter((v) => v.client === clientFile.name).map((v) => (
+                  ) : invList.filter((v) => v.client === clientFile.name).map((v) => (
                     <div key={v.id} className="flex justify-between text-sm py-1">
                       <span>#{v.id} &middot; due {v.due}</span>
                       <span className="font-semibold">${v.amount.toLocaleString()} <span className={"text-xs " + (v.status === "Paid" ? "text-green-600" : "text-yellow-600")}>{v.status}</span></span>
@@ -2381,9 +2433,9 @@ function Console({ section = "dashboard", go }) {
                 </div>
                 <div className="border-t border-black/10 mt-3 pt-3">
                   <div className="text-xs font-bold text-gray-500 uppercase mb-2">Open requests</div>
-                  {liveRequests.filter((r) => r.client === clientFile.name).length === 0 ? (
+                  {reqList.filter((r) => r.client === clientFile.name).length === 0 ? (
                     <p className="text-sm text-gray-400">No open requests.</p>
-                  ) : liveRequests.filter((r) => r.client === clientFile.name).map((r) => (
+                  ) : reqList.filter((r) => r.client === clientFile.name).map((r) => (
                     <div key={r.id} className="flex justify-between text-sm py-1">
                       <span>#{r.id} &middot; {r.service}</span>
                       <span className="text-xs text-gray-500">{r.when}</span>
