@@ -1223,6 +1223,31 @@ function Console({ section = "dashboard", go }) {
   const [hourEntry, setHourEntry] = useState(null);
   /* generate-invoice form state for the quote requests page */
   const [fillQuote, setFillQuote] = useState(null);
+  /* add-expense form state; saving writes the local list (persisted via the
+     autosave effect) AND, when a server session is active, calls the server's
+     existing tokened addExpense action (sheet tab Expenses; server assigns the
+     EX-#### id, stored as serverId for a later server-side delete) */
+  const [newExpense, setNewExpense] = useState(null);
+  const submitExpense = async () => {
+    const x = newExpense;
+    if (!x || !x.vendor.trim() || !(Number(x.amount) > 0)) return;
+    const iso = new Date().toISOString().slice(0, 10);
+    const rec = { date: x.date || "Today", vendor: x.vendor.trim(), category: x.category, amount: Number(x.amount) || 0, description: x.description.trim(), method: x.method, pic: x.pic, serverId: null };
+    setExpenses((list) => [rec].concat(list));
+    logActivity("Owner", "addExpense", "$" + rec.amount + " " + rec.vendor + (x.date ? " on " + x.date : ""));
+    setNewExpense(null);
+    if (SESSION && CONFIG.backendUrl) {
+      const res = await callServer("addExpense", { date: iso, category: rec.category, vendor: rec.vendor, description: rec.description, amount: rec.amount, salesTax: 0, deductible: true, method: rec.method, recurring: "One-time" });
+      if (res && res.ok && res.id) { rec.serverId = res.id; setExpenses((list) => list.map((e) => (e === rec ? { ...rec } : e))); logActivity("System", "addExpense", "server row " + res.id); }
+    }
+  };
+  /* remove an expense: deletes the server row when it has one (delExpense
+     takes the EX-#### id), then drops the local row */
+  const removeExpense = async (e) => {
+    setExpenses((list) => list.filter((x) => x !== e));
+    logActivity("Owner", "delExpense", "$" + e.amount + " " + e.vendor);
+    if (e.serverId && SESSION && CONFIG.backendUrl) await callServer("delExpense", { id: e.serverId });
+  };
   /* payment recording: method (Cash / Check / Card), date, and the Stripe link seam */
   const [payModal, setPayModal] = useState(null);
   const recordPayment = (v, method, date) => {
@@ -1645,16 +1670,92 @@ function Console({ section = "dashboard", go }) {
         );
       })()}
       {section === "expenses" && (
-        <DataTable lift head={["Date", "Vendor", "Category", "Amount", "Receipt pic", "Receipt"]}
-          data={expenses.map((e) => [e.date, e.vendor, e.category, "$" + e.amount,
-            e.pic
-              ? <img key="p" src={e.pic} alt="Receipt" className="h-9 w-9 object-cover rounded-md border border-black/10 cursor-pointer transition-all duration-150 hover:scale-150 hover:shadow-md" />
-              : <span key="p" className="text-gray-300">&ndash;</span>,
-            <button key="r" onClick={() => downloadReceiptPdf(e, CONFIG)}
-              className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <button onClick={() => setNewExpense({ date: "", vendor: "", category: "Materials", amount: "", description: "", method: "Cash", pic: null })}
+              className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
-              PDF
-            </button>])} />
+              Add expense
+            </button>
+          </div>
+          <DataTable lift head={["Date", "Vendor", "Category", "Amount", "Receipt pic", "Receipt", "Remove"]}
+            data={expenses.map((e) => [e.date, e.vendor, e.category, "$" + e.amount,
+              e.pic
+                ? <img key="p" src={e.pic} alt="Receipt" className="h-9 w-9 object-cover rounded-md border border-black/10 cursor-pointer transition-all duration-150 hover:scale-150 hover:shadow-md" />
+                : <span key="p" className="text-gray-300">&ndash;</span>,
+              <button key="r" onClick={() => downloadReceiptPdf(e, CONFIG)}
+                className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: CONFIG.accent }}>
+                PDF
+              </button>,
+              <button key="x" onClick={() => removeExpense(e)}
+                className="text-xs font-bold px-2 py-1 rounded-md text-red-600 border border-red-200 transition-all duration-150 hover:bg-red-50 hover:shadow-md hover:-translate-y-0.5">
+                Remove
+              </button>])} />
+          {newExpense && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewExpense(null)}>
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center mb-4">
+                  <div className="font-bold">Add expense</div>
+                  <button onClick={() => setNewExpense(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                </div>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-gray-500 mb-1">Date</div>
+                      <input value={newExpense.date} onChange={(e) => setNewExpense((n) => ({ ...n, date: e.target.value }))}
+                        placeholder="Today" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-gray-500 mb-1">Category</div>
+                      <select value={newExpense.category} onChange={(e) => setNewExpense((n) => ({ ...n, category: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                        {["Materials", "Fuel / Gas", "Equipment", "Insurance", "Marketing", "Vehicle", "Software", "Other"].map((c) => <option key={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Vendor</div>
+                    <input value={newExpense.vendor} onChange={(e) => setNewExpense((n) => ({ ...n, vendor: e.target.value }))}
+                      placeholder="e.g. Home Depot" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-gray-500 mb-1">Amount ($)</div>
+                      <input value={newExpense.amount} onChange={(e) => setNewExpense((n) => ({ ...n, amount: e.target.value }))}
+                        placeholder="e.g. 84.20" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-gray-500 mb-1">Paid by</div>
+                      <select value={newExpense.method} onChange={(e) => setNewExpense((n) => ({ ...n, method: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                        {["Cash", "Check", "Card"].map((m) => <option key={m}>{m}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Description (optional)</div>
+                    <input value={newExpense.description} onChange={(e) => setNewExpense((n) => ({ ...n, description: e.target.value }))}
+                      placeholder="What was purchased" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Receipt photo (optional)</div>
+                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => setNewExpense((n) => ({ ...n, pic: r.result })); r.readAsDataURL(f); }}
+                      className="text-xs" />
+                    {newExpense.pic && <img src={newExpense.pic} alt="Receipt" className="mt-2 max-h-40 rounded-lg border border-black/10" />}
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <button onClick={submitExpense}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.primary }}>
+                      Save expense
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {section === "taxes" && (() => {
         /* tax summary computed live from the actual console data:
