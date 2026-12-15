@@ -85,170 +85,40 @@ const GOOGLE_REVIEWS = [
 ];
 
 const DEMO_DATA = {
-  quotes: [
-    { id: 1001, client: "Marcus Delgado", services: "Slab leak repair", total: 2450, status: "New" },
-    { id: 1002, client: "Rivergate Apartments", services: "Repipe, Building C", total: 18750, status: "Quoted" },
-    { id: 1003, client: "Priya Shah", services: "Tankless water heater install", total: 3120, status: "Quoted" },
-    { id: 1004, client: "Harborview Diner", services: "Grease trap & hydro jetting", total: 1495, status: "Scheduled" },
-    { id: 1005, client: "Trent Okafor", services: "Sewer scope & spot repair", total: 2280, status: "Completed" },
-    { id: 1006, client: "Sunrise Dental Group", services: "Backflow certification, 3 devices", total: 640, status: "Scheduled" },
-  ],
-  events: [
-    { day: 15, month: "Dec", jobs: [{ client: "Priya Shah", service: "Water heater install", time: "8:00am" }, { client: "Harborview Diner", service: "Hydro jetting", time: "1:00pm" }] },
-    { day: 17, month: "Dec", jobs: [{ client: "Elena Vasquez", service: "Drain cleaning", time: "9:30am" }] },
-    { day: 22, month: "Dec", jobs: [{ client: "Rivergate Apartments", service: "Repipe walkthrough", time: "7:00am" }, { client: "Dwight Kowalski", service: "Gas line install", time: "11:00am" }] },
-  ],
-  requests: [
-    { id: 2001, client: "Marcus Delgado", service: "Leak detection", note: "Warm spot on hallway floor, water bill doubled last cycle.", when: "today, 8:14am", property: "Single-family, slab foundation", timeline: "ASAP, suspect slab leak", budget: "$2,000-$3,000", contact: "(555) 410-2201" },
-    { id: 2002, client: "Lena Burnett", service: "Water heater replacement", note: "Rust-colored water, unit is 16 years old.", when: "yesterday, 4:40pm", property: "Townhouse, garage unit", timeline: "Within 2 weeks", budget: "$1,500-$3,500", contact: "(555) 410-2202" },
-    { id: 2003, client: "Sunrise Dental Group", service: "Backflow testing", note: "Annual certification needed for 3 devices, city form attached.", when: "2 days ago", property: "Commercial, 2 suites", timeline: "Before Dec 31", budget: "Under $800", contact: "(555) 410-2203" },
-    { id: 2004, client: "Omar Haddad", service: "Toilet & faucet install", note: "Two bathrooms, fixtures already purchased.", when: "3 days ago", property: "Condo, 2 baths", timeline: "Flexible", budget: "$600-$900", contact: "(555) 410-2204" },
-    { id: 2005, client: "Nadia Ferrell", service: "Sump pump replacement", note: "Basement flooding after last storm, pump is 12 years old.", when: "today, 9:02am", property: "Single-family, finished basement", timeline: "Within 1 week", budget: "$700-$1,200", contact: "(555) 410-2208" },
-    { id: 2006, client: "Mama", service: "Mowing", note: "Details as submitted: \u201cBsnd\u201d", when: "Nov 16, 8:54am", property: "Address on file: Dh", timeline: "By Nov 26 (flexible)", budget: "Not specified", contact: "(612) 325-9825 \u00b7 ohara3542@gmail.com" },
-  ],  messages: [
-    { from: "Rivergate Apartments", subject: "Repipe Building C approval", snippet: "Board approved the quote, when can your crew start?", when: "1h ago" },
-    { from: "Lena Burnett", subject: "Old water heater disposal", snippet: "Can you haul away the old tank, or do I need to arrange that?", when: "3h ago" },
-    { from: "Sunrise Dental Group", subject: "Backflow paperwork", snippet: "City needs the certification filed by the 31st, is that on track?", when: "yesterday" },
-  ],
-  invoices: [
-    { id: 3001, client: "Priya Shah", amount: 3120, due: "Dec 20", status: "Paid", materials: 1240, labor: 1620, retainer: 260 },
-    { id: 3002, client: "Harborview Diner", amount: 1495, due: "Dec 22", status: "Unpaid", materials: 610, labor: 735, retainer: 150 },
-    { id: 3003, client: "Trent Okafor", amount: 2280, due: "Dec 18", status: "Unpaid", materials: 890, labor: 1210, retainer: 180 },
-    { id: 3004, client: "Elena Vasquez", amount: 385, due: "Dec 10", status: "Overdue", materials: 95, labor: 245, retainer: 45 },
-    { id: 3005, client: "Sunrise Dental Group", amount: 640, due: "Dec 28", status: "Paid", materials: 120, labor: 445, retainer: 75 },
-    { id: 3006, client: "Dwight Kowalski", amount: 845, due: "Dec 24", status: "Unpaid", materials: 320, labor: 465, retainer: 60 },
-  ],
-  expenses: [
-    { date: "Dec 10", vendor: "Ferguson Plumbing Supply", category: "Materials", amount: 1420 },
-    { date: "Dec 8", vendor: "Riverton Fuel Co.", category: "Vehicle", amount: 385 },
-    { date: "Dec 5", vendor: "City Permit Office", category: "Permits", amount: 210 },
-    { date: "Nov 30", vendor: "SupplyHouse.com", category: "Equipment", amount: 890 },
-    { date: "Nov 26", vendor: "FlowGuard Tools", category: "Equipment", amount: 265 },
-  ],
-  /* 9 months of real operations data, Jan-Sep 2026; revenue totals exactly $300,000 */
-  year: [
-    { month: "Jan", revenue: 25400, expenses: 11800, jobs: 58 },
-    { month: "Feb", revenue: 27100, expenses: 12300, jobs: 61 },
-    { month: "Mar", revenue: 29300, expenses: 12900, jobs: 66 },
-    { month: "Apr", revenue: 31600, expenses: 13400, jobs: 70 },
-    { month: "May", revenue: 33200, expenses: 13800, jobs: 74 },
-    { month: "Jun", revenue: 34900, expenses: 14300, jobs: 78 },
-    { month: "Jul", revenue: 36800, expenses: 14900, jobs: 81 },
-    { month: "Aug", revenue: 39700, expenses: 15600, jobs: 87 },
-    { month: "Sep", revenue: 42000, expenses: 16200, jobs: 92 },
-    { month: "Oct", revenue: 0, expenses: 0, jobs: 0 },
-    { month: "Nov", revenue: 0, expenses: 0, jobs: 0 },
-    { month: "Dec", revenue: 0, expenses: 0, jobs: 0 },
-  ],
-  /* example week of daily figures */
-  week: [
-    { day: "Mon", revenue: 1840, expenses: 690, jobs: 4 },
-    { day: "Tue", revenue: 2510, expenses: 810, jobs: 5 },
-    { day: "Wed", revenue: 2980, expenses: 880, jobs: 6 },
-    { day: "Thu", revenue: 2260, expenses: 790, jobs: 5 },
-    { day: "Fri", revenue: 2770, expenses: 840, jobs: 5 },
-    { day: "Sat", revenue: 3410, expenses: 960, jobs: 7 },
-    { day: "Sun", revenue: 940, expenses: 410, jobs: 2 },
-  ],
-  /* planned jobs for the remainder of the fiscal year: the sole driver of the projection */
-  plannedJobs: [
-    { month: "Aug", jobs: 87, price: 456, expenseRatio: 39 },
-    { month: "Sep", jobs: 92, price: 457, expenseRatio: 39 },
-    { month: "Oct", jobs: 88, price: 460, expenseRatio: 41 },
-    { month: "Nov", jobs: 84, price: 455, expenseRatio: 42 },
-    { month: "Dec", jobs: 80, price: 450, expenseRatio: 44 },
-  ],
-  /* job-level example points for the scatter view: price vs cost, with losses and break-evens */
-  jobPoints: [
-    { label: "Dec 1", value: 189, cost: 118 },
-    { label: "Dec 2", value: 495, cost: 320 },
-    { label: "Dec 3", value: 1450, cost: 940 },
-    { label: "Dec 4", value: 2280, cost: 1290 },
-    { label: "Dec 5", value: 365, cost: 388 },
-    { label: "Dec 6", value: 640, cost: 375 },
-    { label: "Dec 8", value: 2280, cost: 1290 },
-    { label: "Dec 9", value: 3120, cost: 1980 },
-    { label: "Dec 10", value: 1495, cost: 905 },
-    { label: "Dec 11", value: 275, cost: 268 },
-    { label: "Dec 12", value: 520, cost: 265 },
-    { label: "Dec 13", value: 845, cost: 492 },
-    { label: "Dec 15", value: 2450, cost: 1310 },
-    { label: "Dec 16", value: 385, cost: 425 },
-    { label: "Dec 17", value: 6900, cost: 4100 },
-    { label: "Dec 19", value: 187, cost: 262 },
-    { label: "Dec 20", value: 1180, cost: 604 },
-    { label: "Dec 22", value: 455, cost: 441 },
-  ],
-  crews: [
-    { name: "Crew A", x: 22, y: 18, job: "Water heater install - Priya Shah", onTrack: true, margin: 37, members: ["Dave Renshaw", "Alina Cortez"] },
-    { name: "Crew B", x: 58, y: 42, job: "Hydro jetting - Harborview Diner", onTrack: true, margin: 39, members: ["Marcus Boone", "Tom Iverson"] },
-    { name: "Crew C", x: 74, y: 74, job: "Repipe, Building C - Rivergate Apts.", onTrack: false, margin: 11, members: ["Dave Renshaw", "Alina Cortez", "Marcus Boone"] },
-    { name: "On-call", x: 40, y: 62, job: "Emergency call-out - Omar Haddad", onTrack: true, margin: 43, members: ["Tom Iverson"] },
-  ],
-  jobs: [
-    { date: "Dec 15", client: "Priya Shah", service: "Water heater install", crew: "Crew A" },
-    { date: "Dec 15", client: "Harborview Diner", service: "Hydro jetting", crew: "Crew B" },
-    { date: "Dec 17", client: "Elena Vasquez", service: "Drain cleaning", crew: "Crew A" },
-    { date: "Dec 22", client: "Rivergate Apartments", service: "Repipe walkthrough", crew: "Crew C" },
-  ],
-  /* truck and warehouse inventory for the Records page */
-  inventory: [
-    { item: '50-gal gas water heater (Bradford)', category: "Water heaters", onHand: 3, reorderAt: 2, unitCost: 450 },
-    { item: "Tankless unit (Rheem RTGH-95)", category: "Water heaters", onHand: 1, reorderAt: 1, unitCost: 1200 },
-    { item: "1/2-in PEX-A tubing (100 ft rolls)", category: "Pipe & fittings", onHand: 14, reorderAt: 6, unitCost: 45 },
-    { item: "3/4-in copper (10 ft sticks)", category: "Pipe & fittings", onHand: 8, reorderAt: 10, unitCost: 22 },
-    { item: "Toilet, standard elongated (Toto Drake)", category: "Fixtures", onHand: 2, reorderAt: 2, unitCost: 210 },
-    { item: "1/2-HP sump pump (Zoeller M53)", category: "Pumps", onHand: 2, reorderAt: 1, unitCost: 190 },
-    { item: "Garbage disposal (InSinkErator 3/4 HP)", category: "Fixtures", onHand: 5, reorderAt: 2, unitCost: 165 },
-    { item: "1/2-in ball valves (bag of 10)", category: "Fittings", onHand: 22, reorderAt: 8, unitCost: 40 },
-    { item: "Wax rings & supply lines kit", category: "Consumables", onHand: 9, reorderAt: 6, unitCost: 12 },
-    { item: "Backflow preventer, 3/4-in DC (Watts 007)", category: "Backflow", onHand: 4, reorderAt: 2, unitCost: 130 },
-  ],
-  /* client list for the Records page, consistent with the invoices and payments data */
-  clients: [
-    { name: "Rivergate Apartments", type: "Commercial", phone: "(555) 410-3010", email: "maintenance@rivergateapts.com", address: "1400 Rivergate Dr, St. Paul, MN", visits2026: 34, billed2026: 46800, last: "Dec 8 · Grease-line jetting, Building B", notes: "Always check in with Fran in the leasing office first. Building B basement key is the brass one." },
-    { name: "Sunrise Dental Group", type: "Commercial", phone: "(555) 410-3011", email: "office@sunrisedentalmn.com", address: "820 Sunrise Blvd, Suite 200, Minneapolis, MN", visits2026: 18, billed2026: 12750, last: "Dec 5 · Backflow certification, Suite 200", notes: "Only schedule before 8am or after 5pm, patients on site during business hours." },
-    { name: "Harborview Diner", type: "Commercial", phone: "(555) 410-3012", email: "carla@harborviewdiner.com", address: "17 Harborview Ave, Duluth, MN", visits2026: 22, billed2026: 18400, last: "Nov 28 · Grease trap pump-out", notes: "Grease trap access is behind the kitchen; park in the ally, not the front lot." },
-    { name: "Westfield Storage Co.", type: "Commercial", phone: "(555) 410-3013", email: "manager@westfieldstorage.com", address: "525 Industrial Pkwy, Bloomington, MN", visits2026: 12, billed2026: 8900, last: "Nov 14 · Hose bib replacements, 6 units", notes: "Net-45 payment terms; bill the corporate office, not the site." },
-    { name: "Marcus Delgado", type: "Residential", phone: "(555) 410-2201", email: "mdelgado88@gmail.com", address: "339 Cedar Ln, Roseville, MN", visits2026: 4, billed2026: 3915, last: "Dec 12 · Slab leak repair", notes: "Retired; prefers late-morning appointments. Has a nervous golden retriever, keep the gate closed." },
-    { name: "Priya Shah", type: "Residential", phone: "(555) 410-2202", email: "priya.shah@outlook.com", address: "2182 Sumner Ave, St. Paul, MN", visits2026: 3, billed2026: 3645, last: "Nov 19 · Water heater flush & anode", notes: "Works nights, do not call before 11am. Leave invoice on the kitchen counter." },
-    { name: "Trent Okafor", type: "Residential", phone: "(555) 410-2203", email: "trent.okafor@gmail.com", address: "77 Birchwood Ct, Maplewood, MN", visits2026: 5, billed2026: 4390, last: "Nov 22 · Sewer camera scope", notes: "Basement cleanout is under the stairs; bring the extra 100 ft of cable." },
-    { name: "Elena Vasquez", type: "Residential", phone: "(555) 410-2204", email: "elena.vqz@yahoo.com", address: "441 Highland Pkwy, Minneapolis, MN", visits2026: 7, billed2026: 2870, last: "Nov 30 · Kitchen drain clearing", notes: "Recurring tenant complaint from upstairs unit, check shared stack vent." },
-    { name: "Dwight Kowalski", type: "Residential", phone: "(555) 410-2205", email: "dkowalski47@gmail.com", address: "9 Old Mill Rd, White Bear Lake, MN", visits2026: 3, billed2026: 2375, last: "Oct 24 · Gas line for range", notes: "Insists on seeing the permit paperwork every time." },
-    { name: "Lena Burnett", type: "Residential", phone: "(555) 410-2206", email: "lena.burnett@icloud.com", address: "612 Willow St, St. Paul, MN", visits2026: 2, billed2026: 1140, last: "Oct 8 · Faucet replacements", notes: "" },
-    { name: "Omar Haddad", type: "Residential", phone: "(555) 410-2207", email: "omar.haddad@gmail.com", address: "88 Fern Ct, Coon Rapids, MN", visits2026: 2, billed2026: 845, last: "Oct 15 · Toilet installs, 2 baths", notes: "" },
-    { name: "Nadia Ferrell", type: "Residential", phone: "(555) 410-2208", email: "nadferrell@gmail.com", address: "150 Ridge Trl, Burnsville, MN", visits2026: 0, billed2026: 0, notes: "" },
-  ],
+  /* all demo seed data removed Dec 15 2026; the console starts empty and
+     fills live from the MJ Data Server once the tokened actions are wired */
+  quotes: [],
+  events: [],
+  requests: [],
+  messages: [],
+  invoices: [],
+  expenses: [],
+  inventory: [],
+  clients: [],
+  contracts: [],
+  policies: [],
+  licenses: [],
+  plannedJobs: [],
+  jobPoints: [],
+  crews: [],
+  jobs: [],
+  /* the real crew roster (no demo staff); pay rates to be set in the console */
   employees: [
-    { name: "Dave Renshaw", role: "Master plumber", phone: "(555) 410-1010", status: "Active", pay: 48 },
-    { name: "Alina Cortez", role: "Journeyman plumber", phone: "(555) 410-1011", status: "Active", pay: 36 },
-    { name: "Marcus Boone", role: "Apprentice", phone: "(555) 410-1012", status: "Active", pay: 22 },
-    { name: "Tom Iverson", role: "Journeyman plumber", phone: "(555) 410-1013", status: "Active", pay: 34 },
-    { name: "Jenny Park", role: "Dispatcher", phone: "(555) 410-1014", status: "Active", pay: 25 },
+    { name: "Matt", role: "Owner / 1099 contractor", phone: "", status: "Active", pay: 0 },
+    { name: "Marco", role: "Crew leader / company consult", phone: "", status: "Active", pay: 0 },
+    { name: "Carson", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Ruben", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Riley", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Nadav", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Ismeal", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Gabe", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
+    { name: "Sergio", role: "Helper", phone: "", status: "Scheduled", pay: 0 },
   ],
-  contracts: [
-    { name: "Preventive maintenance agreement", client: "Rivergate Apartments", signed: "Jan 2026", status: "Active" },
-    { name: "Annual backflow & fixture contract", client: "Sunrise Dental Group", signed: "Mar 2026", status: "Active" },
-    { name: "Grease trap service plan", client: "Harborview Diner", signed: "May 2026", status: "Active" },
-    { name: "Drain line service agreement", client: "Westfield Storage Co.", signed: "Sep 2025", status: "Expires soon" },
-  ],
-  policies: [
-    { name: "Job-site safety policy", updated: "Aug 2026", note: "PPE, torch work, and confined-space rules for all crews." },
-    { name: "Warranty & callback policy", updated: "Jun 2026", note: "One-year workmanship warranty; callbacks within 48 hours, no charge." },
-    { name: "Emergency dispatch policy", updated: "Jan 2026", note: "After-hours triage, one-hour window, and on-call rotation." },
-  ],
-  licenses: [
-    { name: "Master plumber license", issuer: "State Board of Plumbing Examiners", expires: "Mar 2027", status: "Current" },
-    { name: "Plumbing contractor license", issuer: "State Licensing Board", expires: "Dec 2027", status: "Current" },
-    { name: "Backflow tester certification (ASSE 5130)", issuer: "ASSE International", expires: "Jun 2027", status: "Current" },
-    { name: "Gas fitter license", issuer: "State Fire Marshal", expires: "Feb 2027", status: "Current" },
-    { name: "General liability insurance", issuer: "Riverton Mutual Insurance", expires: "Jan 2027", status: "Renew soon" },
-  ],
-  revenueByMonth: [
-    { month: "Apr", revenue: 31600 }, { month: "May", revenue: 33200 },
-    { month: "Jun", revenue: 34900 }, { month: "Jul", revenue: 36800 },
-    { month: "Aug", revenue: 39700 }, { month: "Sep", revenue: 42000 },
-  ],
+  /* month and week figures stay structured but start at zero; the charts and
+     projections keep working and fill with real numbers from the server */
+  year: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((month) => ({ month, revenue: 0, expenses: 0, jobs: 0 })),
+  week: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => ({ day, revenue: 0, expenses: 0, jobs: 0 })),
+  revenueByMonth: ["Apr", "May", "Jun", "Jul", "Aug", "Sep"].map((month) => ({ month, revenue: 0 })),
 };
 
 /* ---------- API SEAM (backend wired here later) ---------- */
@@ -358,10 +228,10 @@ function QuoteCTA({ go }) {
   );
 }
 
-function QuoteForm() {
+function QuoteForm({ preselect }) {
   const [summary, setSummary] = useState(null); // when set, shows the thank-you confirmation
   const sent = summary !== null;
-  const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", services: [], details: "", urgency: "Flexible", wantedBy: "", photos: [], optin: false });
+  const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", services: preselect ? [preselect] : [], details: "", urgency: "Flexible", wantedBy: "", photos: [], optin: false });
   /* instant ballpark estimate: service base range x property size x urgency */
   const [est, setEst] = useState({ service: CONFIG.services[0].name, size: "Single-family home", urgency: "Flexible" });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -664,7 +534,7 @@ function Footer() {
   );
 }
 
-function Services() {
+function Services({ go }) {
   return (
     <div className="space-y-8">
       {CONFIG.services.map((s) => (
@@ -672,9 +542,15 @@ function Services() {
           {/* the real service photo from the site, square crop beside the text */}
           <img src={SERVICE_PHOTOS[s.name]} alt={s.name}
             className="shrink-0 w-24 h-24 rounded-lg border border-black/10 object-cover" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="font-bold">{s.name}{s.base && <span className="text-gray-400 font-normal text-sm"> ({s.base})</span>}</div>
             <p className="text-gray-500 text-sm">{s.desc}</p>
+            {/* jumps to the quote form with this service already selected */}
+            <button type="button" onClick={() => go && go(s.name)}
+              className="mt-2 text-xs font-bold text-white rounded-full px-4 py-1.5 shadow-sm hover:scale-105 transition-transform"
+              style={{ background: CONFIG.accent }}>
+              Get a free quote
+            </button>
           </div>
         </div>
       ))}
@@ -1124,11 +1000,11 @@ function Console({ section = "dashboard", go }) {
     if (!refill) return;
     const cost = refill.qty * refill.price;
     setInventory((list) => list.map((it) => it.item === refill.item.item ? { ...it, onHand: it.onHand + refill.qty } : it));
-    setExpenses((list) => [{ date: "Today", vendor: "Ferguson Plumbing Supply", category: "Materials", amount: cost, pic: refill.pic }].concat(list));
+    setExpenses((list) => [{ date: "Today", vendor: "Supply purchase (" + refill.item.item + ")", category: "Materials", amount: cost, pic: refill.pic }].concat(list));
     logActivity("Owner", "inventoryRefill", "$" + cost + " of " + refill.item.item);
     /* the expense (with its receipt attachment) joins the Slack sync queue
        so the real site can post it and feed the financial data */
-    syncQueue.push({ kind: "expense", client: "Ferguson Plumbing Supply", amount: cost, when: "just now",
+    syncQueue.push({ kind: "expense", client: "Supply purchase (" + refill.item.item + ")", amount: cost, when: "just now",
       receipt: refill.pic ? "receipt.pdf attached" : "no receipt" });
     logActivity("System", "notifySlack", "Expense of $" + cost + " queued for website sync" + (refill.pic ? " with receipt PDF" : ""));
     setRefill(null);
@@ -1138,11 +1014,7 @@ function Console({ section = "dashboard", go }) {
   const [employees, setEmployees] = useState(DEMO_DATA.employees);
   const [newEmp, setNewEmp] = useState(null);
   /* crew hours: logged per employee, cost computed from their hourly pay */
-  const [crewHours, setCrewHours] = useState([
-    { who: "Dave Renshaw", date: "Dec 14", hours: 7.5, note: "Water heater installs, Priya Shah" },
-    { who: "Alina Cortez", date: "Dec 14", hours: 6, note: "Repipe prep, Rivergate Building C" },
-    { who: "Marcus Boone", date: "Dec 13", hours: 8, note: "Hydro jetting, Harborview Diner" },
-  ]);
+  const [crewHours, setCrewHours] = useState([]);
   const [hourEntry, setHourEntry] = useState(null);
   /* generate-invoice form state for the quote requests page */
   const [fillQuote, setFillQuote] = useState(null);
@@ -1255,17 +1127,17 @@ function Console({ section = "dashboard", go }) {
   }
   const d = api("dashboard", {});
   const kpi = [
-    { label: "Revenue (YTD)", value: "$300,000" },
-    { label: "Jobs completed", value: "667" },
-    { label: "Pending invoices", value: "5" },
-    { label: "Unpaid invoices", value: "$5,005" },
+    { label: "Revenue (YTD)", value: "$" + d.year.reduce((s, m) => s + m.revenue, 0).toLocaleString() },
+    { label: "Jobs completed", value: String(d.year.reduce((s, m) => s + m.jobs, 0)) },
+    { label: "Pending invoices", value: String(d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").length) },
+    { label: "Unpaid invoices", value: "$" + d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").reduce((s, v) => s + v.amount, 0).toLocaleString() },
   ];
   const statusColor = { New: "bg-blue-100 text-blue-700", Quoted: "bg-yellow-100 text-yellow-700", Scheduled: "bg-purple-100 text-purple-700", Completed: "bg-green-100 text-green-700" };
-  const max = Math.max(...d.revenueByMonth.map((m) => m.revenue));
+  const max = Math.max(1, ...d.revenueByMonth.map((m) => m.revenue));
   return (
     <div>
       <h1 className="text-3xl font-bold mb-1" style={{ color: "#0f3520" }}>{section === "dashboard" ? "Owner dashboard" : section.charAt(0).toUpperCase() + section.slice(1)}</h1>
-      <p className="text-gray-400 mb-6 text-sm">demo data</p>
+      <p className="text-gray-400 mb-6 text-sm">live data</p>
       {section === "calendar" && (
         <div>
           {/* day / week / month / year view toggle */}
@@ -1291,11 +1163,11 @@ function Console({ section = "dashboard", go }) {
           ) : calView === "day" ? (
             /* day: hour-by-hour column, 8am to 6pm */
             <div className={"p-5 " + glass}>
-              <div className="font-bold mb-3">{d.events[0].month} {d.events[0].day}, 2026</div>
+              <div className="font-bold mb-3">{(d.events[0] || { month: "Dec", day: new Date().getDate() }).month} {(d.events[0] || { month: "Dec", day: new Date().getDate() }).day}, 2026</div>
               {Array.from({ length: 11 }, (_, h) => {
                 const hour = h + 8;
                 const label = (hour > 12 ? hour - 12 : hour) + ":00" + (hour >= 12 ? "pm" : "am");
-                const dayJobs = d.events[0].jobs.filter((j) => j.time.startsWith(String(hour > 12 ? hour - 12 : hour)));
+                const dayJobs = (d.events[0] ? d.events[0].jobs : []).filter((j) => j.time.startsWith(String(hour > 12 ? hour - 12 : hour)));
                 return (
                   <div key={h} className="flex gap-4 text-sm py-2 border-b border-gray-200/60 last:border-0 min-h-[40px]">
                     <span className="text-gray-400 w-20 shrink-0">{label}</span>
@@ -2332,6 +2204,9 @@ function Console({ section = "dashboard", go }) {
 
 export default function App() {
   const [page, setPage] = useState("home"); // live mode: customers land on home
+  /* service pre-selected on the quote form when a Services card button is used */
+  const [quotePreselect, setQuotePreselect] = useState("");
+  const goQuote = (service) => { setQuotePreselect(service || ""); setPage("quote"); setOpen(false); };
   const [open, setOpen] = useState(false); // expanded permanently while in the owner console
   /* client-side passcode gate for the owner console on the live site;
      SEAM: swap for the backend's real login action + session token */
@@ -2365,7 +2240,7 @@ export default function App() {
     { name: "Legal", children: ["Contracts", "Licenses", "Policies"] },
   ];
   const [openMenu, setOpenMenu] = useState(null); // which owner drop-down is expanded
-  const PAGES = { home: <Home wide={!open} go={setPage} />, services: <Services />, reviews: <Reviews />, quote: <QuoteForm />, about: <About />, console: <Console section={ownerSection} go={setOwnerSection} /> };
+  const PAGES = { home: <Home wide={!open} go={(k) => { if (k === "quote") goQuote(); else setPage(k); }} />, services: <Services go={goQuote} />, reviews: <Reviews />, quote: <QuoteForm preselect={quotePreselect} />, about: <About />, console: <Console section={ownerSection} go={setOwnerSection} /> };
   return (
     <div className="min-h-screen flex bg-[#f4f3ef] text-stone-800 overflow-x-hidden">
       {/* Sidebar: expanded panel, or collapsed rail with the menu button */}
@@ -2417,7 +2292,7 @@ export default function App() {
           {open && page !== "console" && (
             <nav className="mt-4 flex-1 min-h-0 overflow-y-auto">
               {Object.keys(nav).map((k) => (
-                <button key={k} onClick={() => { setPage(k); setOpen(false); }}
+                <button key={k} onClick={() => { setQuotePreselect(""); setPage(k); setOpen(false); }}
                   className={"w-full text-left py-2.5 px-3 rounded-lg mb-1 text-sm font-bold transition-all duration-150 " + (page === k ? "bg-white shadow-sm" : "text-gray-600 hover:bg-[#d9f0dd] hover:shadow-md hover:-translate-y-0.5")}>
                   {nav[k]}
                 </button>
