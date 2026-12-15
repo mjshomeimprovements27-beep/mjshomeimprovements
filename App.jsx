@@ -1249,6 +1249,13 @@ function Console({ section = "dashboard", go }) {
   };
   /* forces a re-render when a live record is mutated in place (e.g. marking an invoice paid) */
   const [, setRerender] = useState(false);
+  /* clients: editable local copy, add-client form state, and the new/recurring lookup.
+     Declared BEFORE the persistence effects below: the autosave effect's
+     dependency list reads this variable during render, so a later declaration
+     would throw "Cannot access 'clients' before initialization" (the white-screen
+     bug fixed Dec 15 2026) */
+  const [clients, setClients] = useState(() => { const st = loadStore(); return st.clients || DEMO_DATA.clients; });
+  const [newClient, setNewClient] = useState(null);
   /* local persistence: restore invoices/requests once, then save all console
      records on every change so a page refresh no longer loses them */
   const storeLoaded = React.useRef(false);
@@ -1265,9 +1272,6 @@ function Console({ section = "dashboard", go }) {
   }, [employees, clients, contracts, policies, licenses, inventory, expenses, crewHours]);
   /* client file modal: full history pulled live from the console data */
   const [clientFile, setClientFile] = useState(null);
-  /* clients: editable local copy, add-client form state, and the new/recurring lookup */
-  const [clients, setClients] = useState(() => { const st = loadStore(); return st.clients || DEMO_DATA.clients; });
-  const [newClient, setNewClient] = useState(null);
   /* client status from the client database: anyone with 2026 jobs is recurring */
   const clientMeta = (name) => {
     const c = clients.find((x) => x.name === name);
