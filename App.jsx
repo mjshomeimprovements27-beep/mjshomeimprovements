@@ -1363,7 +1363,7 @@ function Console({ section = "dashboard", go }) {
     { label: "Unpaid invoices", value: "$" + d.invoices.filter((v) => v.status === "Unpaid" || v.status === "Overdue").reduce((s, v) => s + v.amount, 0).toLocaleString() },
   ];
   const statusColor = { New: "bg-blue-100 text-blue-700", Quoted: "bg-yellow-100 text-yellow-700", Scheduled: "bg-purple-100 text-purple-700", Completed: "bg-green-100 text-green-700" };
-  const max = Math.max(1, ...d.revenueByMonth.map((m) => m.revenue));
+  const max = Math.max(1, ...d.year.map((m) => m.revenue));
   return (
     <div>
       <h1 className="text-3xl font-bold mb-1" style={{ color: "#0f3520" }}>{section === "dashboard" ? "Owner dashboard" : section.charAt(0).toUpperCase() + section.slice(1)}</h1>
@@ -1715,21 +1715,27 @@ function Console({ section = "dashboard", go }) {
         <div className="space-y-4">
           {/* year-to-date summary */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { label: "Revenue (YTD)", value: "$300,000" },
-              { label: "Avg / month", value: "$33,333" },
-              { label: "Expenses (YTD)", value: "$125,200" },
-              { label: "Profit (YTD)", value: "$174,800" },
-            ].map((k) => (
-              <div key={k.label} className={"p-4 " + glass}>
-                <div className="text-gray-500 text-sm">{k.label}</div>
-                <div className="text-xl font-bold" style={{ color: CONFIG.primary }}>{k.value}</div>
-              </div>
-            ))}
+            {/* year-to-date summary: computed from the year data like the
+                dashboard KPIs, never hardcoded (demo figures removed Dec 15) */}
+            {(() => {
+              const ytdRevenue = d.year.reduce((s, m) => s + m.revenue, 0);
+              const ytdExpenses = d.year.reduce((s, m) => s + m.expenses, 0);
+              return [
+                { label: "Revenue (YTD)", value: "$" + ytdRevenue.toLocaleString() },
+                { label: "Avg / month", value: "$" + Math.round(ytdRevenue / 12).toLocaleString() },
+                { label: "Expenses (YTD)", value: "$" + ytdExpenses.toLocaleString() },
+                { label: "Profit (YTD)", value: "$" + Math.round(ytdRevenue - ytdExpenses).toLocaleString() },
+              ].map((k) => (
+                <div key={k.label} className={"p-4 " + glass}>
+                  <div className="text-gray-500 text-sm">{k.label}</div>
+                  <div className="text-xl font-bold" style={{ color: CONFIG.primary }}>{k.value}</div>
+                </div>
+              ));
+            })()}
           </div>
           {/* revenue forecast: avg month + pipeline converting at 50% */}
           {(() => {
-            const avgMonth = d.revenueByMonth.reduce((s, m) => s + m.revenue, 0) / d.revenueByMonth.length;
+            const avgMonth = d.year.reduce((s, m) => s + m.revenue, 0) / d.year.length;
             const pipeline = liveQuotes.reduce((s, q) => s + (q.status === "New" || q.status === "Quoted" ? q.total : 0), 0)
               + liveRequests.length * Math.round(avgMonth * 0.15);
             const projected = Math.round((avgMonth + pipeline * 0.5) / 100) * 100;
@@ -2523,7 +2529,8 @@ function Console({ section = "dashboard", go }) {
         <div className={"p-5 transition-all duration-150 hover:bg-[#d9f0dd] hover:shadow-md hover:-translate-y-0.5 " + glass}>
           <h2 className="font-bold mb-3">Revenue by month</h2>
           <div className="space-y-2">
-            {d.revenueByMonth.map((m) => (
+            {/* full 12-month year (d.year), not the old 6-month revenueByMonth list */}
+            {d.year.map((m) => (
               <div key={m.month} className="flex items-center gap-2">
                 <span className="w-8 text-sm text-gray-500">{m.month}</span>
                 <div className="flex-1 bg-gray-100 rounded h-4 overflow-hidden">
