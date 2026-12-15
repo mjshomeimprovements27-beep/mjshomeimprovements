@@ -639,7 +639,7 @@ function Home({ wide, go }) {
     <div>
       <Hero wide={wide} />
       <p className="text-gray-500 mb-6 max-w-xl">
-        Acme Home Services is a family-run company that has been caring for local homes for over 15 years. We show up when we say we will, quote fairly, and treat every property like it is our own.
+       MJ's Home Improvements is a small, locally owned, fully insured crew serving Minneapolis, St. Paul, and the surrounding Twin Cities area. Landscaping, property maintenance, seasonal cleanups, snow removal, and other outdoor projects: quality work, clear communication, and easy from estimate to final cleanup.
       </p>
       <div className="flex justify-center mb-16"><QuoteCTA go={go} /></div>
       <Showcase />
