@@ -1014,6 +1014,13 @@ function Console({ section = "dashboard", go }) {
   /* employees: editable local copy plus the add-employee form state */
   const [employees, setEmployees] = useState(DEMO_DATA.employees);
   const [newEmp, setNewEmp] = useState(null);
+  /* contracts, policies, licenses: editable local copies plus their form states */
+  const [contracts, setContracts] = useState(DEMO_DATA.contracts);
+  const [policies, setPolicies] = useState(DEMO_DATA.policies);
+  const [licenses, setLicenses] = useState(DEMO_DATA.licenses);
+  const [newContract, setNewContract] = useState(null);
+  const [newPolicy, setNewPolicy] = useState(null);
+  const [newLicense, setNewLicense] = useState(null);
   /* crew hours: logged per employee, cost computed from their hourly pay */
   const [crewHours, setCrewHours] = useState([]);
   const [hourEntry, setHourEntry] = useState(null);
@@ -1809,14 +1816,18 @@ function Console({ section = "dashboard", go }) {
               + Add employee
             </button>
           </div>
-          <DataTable lift head={["Name", "Role", "Phone", "Pay", "Status"]}
-            data={employees.map((e) => [e.name, e.role, e.phone, "$" + e.pay + "/hr",
-              <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (e.status === "Active" ? "bg-green-100 text-green-700" : "bg-blue-100 text-blue-700")}>{e.status}</span>])} />
+          <DataTable lift head={["Name", "Role", "Phone", "Pay", "Status", ""]}
+            data={employees.map((e, i) => [e.name, e.role, e.phone, "$" + e.pay + "/hr",
+              <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (e.status === "Active" ? "bg-green-100 text-green-700" : "bg-blue-100 text-blue-700")}>{e.status}</span>,
+              <button key="e" onClick={() => setNewEmp({ ...e, _i: i })}
+                className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+                Edit
+              </button>])} />
           {newEmp && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewEmp(null)}>
               <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
                 <div className="flex justify-between items-center mb-4">
-                  <div className="font-bold">Add employee</div>
+                  <div className="font-bold">{newEmp._i != null ? "Edit employee" : "Add employee"}</div>
                   <button onClick={() => setNewEmp(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
                 </div>
                 <div className="space-y-4">
@@ -1828,7 +1839,7 @@ function Console({ section = "dashboard", go }) {
                   <div>
                     <div className="text-xs font-semibold text-gray-500 mb-1">Role</div>
                     <input value={newEmp.role} onChange={(e) => setNewEmp((n) => ({ ...n, role: e.target.value }))}
-                      placeholder="e.g. Journeyman plumber, Service tech, Office manager"
+                      placeholder="e.g. Crew leader, Helper, Office manager"
                       className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
                   </div>
                   <div>
@@ -1842,17 +1853,25 @@ function Console({ section = "dashboard", go }) {
                       onChange={(e) => setNewEmp((n) => ({ ...n, pay: Math.max(0, Number(e.target.value) || 0) }))}
                       className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
                   </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Status</div>
+                    <select value={newEmp.status || "Active"} onChange={(e) => setNewEmp((n) => ({ ...n, status: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                      {["Active", "Scheduled", "Inactive"].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
                   <div className="flex justify-end pt-2">
                     <button
                       onClick={() => {
                         if (!newEmp.name.trim()) return;
-                        setEmployees((list) => list.concat({ ...newEmp, name: newEmp.name.trim(), status: "Active" }));
-                        logActivity("Owner", "addEmployee", newEmp.name.trim() + " \u00b7 " + newEmp.role);
+                        const { _i, ...clean } = { ...newEmp, name: newEmp.name.trim(), status: newEmp.status || "Active" };
+                        setEmployees((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        logActivity("Owner", _i != null ? "editEmployee" : "addEmployee", clean.name + " \u00b7 " + clean.role);
                         setNewEmp(null);
                       }}
                       className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                       style={{ background: CONFIG.accent }}>
-                      Add employee
+                      {newEmp._i != null ? "Save employee" : "Add employee"}
                     </button>
                   </div>
                 </div>
@@ -1987,14 +2006,18 @@ function Console({ section = "dashboard", go }) {
               + Add client
             </button>
           </div>
-          <DataTable lift head={["Client", "Type", "Visits (2026)", "Phone", "Email", "Address", "Notes"]}
-            data={clients.map((c) => [<button key="n" onClick={() => setClientFile(c)} className="font-bold text-left underline decoration-dotted hover:text-blue-700">{c.name}</button>, c.type, c.visits2026, c.phone, c.email, c.address,
-              c.notes ? <span key="n" title={c.notes} className="text-[11px] text-gray-600 cursor-help max-w-[220px] inline-block truncate align-middle">&#9997; {c.notes}</span> : <span key="n" className="text-gray-300">&ndash;</span>])} />
+          <DataTable lift head={["Client", "Type", "Visits (2026)", "Phone", "Email", "Address", "Notes", ""]}
+            data={clients.map((c, i) => [<button key="n" onClick={() => setClientFile(c)} className="font-bold text-left underline decoration-dotted hover:text-blue-700">{c.name}</button>, c.type, c.visits2026, c.phone, c.email, c.address,
+              c.notes ? <span key="n" title={c.notes} className="text-[11px] text-gray-600 cursor-help max-w-[220px] inline-block truncate align-middle">&#9997; {c.notes}</span> : <span key="n" className="text-gray-300">&ndash;</span>,
+              <button key="e" onClick={() => setNewClient({ ...c, _i: i })}
+                className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+                Edit
+              </button>])} />
           {newClient && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewClient(null)}>
               <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
                 <div className="flex justify-between items-center mb-4">
-                  <div className="font-bold">Add client</div>
+                  <div className="font-bold">{newClient._i != null ? "Edit client" : "Add client"}</div>
                   <button onClick={() => setNewClient(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
                 </div>
                 <div className="space-y-4">
@@ -2035,13 +2058,16 @@ function Console({ section = "dashboard", go }) {
                     <button
                       onClick={() => {
                         if (!newClient.name.trim()) return;
-                        setClients((list) => list.concat({ ...newClient, name: newClient.name.trim(), visits2026: 0, billed2026: 0 }));
-                        logActivity("Owner", "addClient", newClient.name.trim());
+                        const { _i, ...clean } = { ...newClient, name: newClient.name.trim() };
+                        setClients((list) => _i != null
+                          ? list.map((x, k) => k === _i ? clean : x)
+                          : list.concat({ ...clean, visits2026: clean.visits2026 || 0, billed2026: clean.billed2026 || 0 }));
+                        logActivity("Owner", _i != null ? "editClient" : "addClient", clean.name);
                         setNewClient(null);
                       }}
                       className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                       style={{ background: CONFIG.accent }}>
-                      Add client
+                      {newClient._i != null ? "Save client" : "Add client"}
                     </button>
                   </div>
                 </div>
@@ -2101,19 +2127,87 @@ function Console({ section = "dashboard", go }) {
         </div>
       )}
       {section === "contracts" && (
-        <DataTable lift head={["Contract", "Client", "Signed", "Status", "Document"]}
-          data={d.contracts.map((c) => [c.name, c.client, c.signed, c.status,
+        <div>
+          <div className="flex justify-end mb-4">
+            <button onClick={() => setNewContract({ name: "", client: "", signed: "", status: "Active" })}
+              className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+              style={{ background: CONFIG.accent }}>
+              + Add contract
+            </button>
+          </div>
+          <DataTable lift head={["Contract", "Client", "Signed", "Status", "Document", ""]}
+            data={contracts.map((c, i) => [c.name, c.client, c.signed, c.status,
             <button key="d" onClick={() => downloadDocPdf("Service contract", [
               ["Contract", c.name], ["Client", c.client], ["Signed", c.signed], ["Status", c.status],
             ], "contract-" + c.client.toLowerCase().replace(/[^a-z0-9]+/g, "-"), CONFIG)}
               className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
               PDF
+            </button>,
+            <button key="e" onClick={() => setNewContract({ ...c, _i: i })}
+              className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+              Edit
             </button>])} />
+          {newContract && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewContract(null)}>
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center mb-4">
+                  <div className="font-bold">{newContract._i != null ? "Edit contract" : "Add contract"}</div>
+                  <button onClick={() => setNewContract(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Contract name</div>
+                    <input value={newContract.name} onChange={(e) => setNewContract((n) => ({ ...n, name: e.target.value }))}
+                      placeholder="e.g. Grounds maintenance agreement" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Client</div>
+                    <input value={newContract.client} onChange={(e) => setNewContract((n) => ({ ...n, client: e.target.value }))}
+                      placeholder="Client or company name" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Signed</div>
+                    <input value={newContract.signed} onChange={(e) => setNewContract((n) => ({ ...n, signed: e.target.value }))}
+                      placeholder="e.g. Jan 2026" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Status</div>
+                    <select value={newContract.status} onChange={(e) => setNewContract((n) => ({ ...n, status: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                      {["Active", "Expires soon", "Ended"].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <button
+                      onClick={() => {
+                        if (!newContract.name.trim()) return;
+                        const { _i, ...clean } = { ...newContract, name: newContract.name.trim() };
+                        setContracts((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        logActivity("Owner", _i != null ? "editContract" : "addContract", clean.name);
+                        setNewContract(null);
+                      }}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      {newContract._i != null ? "Save contract" : "Add contract"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {section === "policies" && (
         <div className="space-y-4">
-          {d.policies.map((p, i) => (
+          <div className="flex justify-end">
+            <button onClick={() => setNewPolicy({ name: "", updated: "", note: "" })}
+              className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+              style={{ background: CONFIG.accent }}>
+              + Add policy
+            </button>
+          </div>
+          {policies.map((p, i) => (
             <div key={i} className={"p-5 transition-all duration-150 hover:bg-[#d9f0dd] hover:shadow-md hover:-translate-y-0.5 " + glass}>
               <div className="flex justify-between items-baseline">
                 <span className="font-bold">{p.name}</span>
@@ -2126,23 +2220,129 @@ function Console({ section = "dashboard", go }) {
                     style={{ background: CONFIG.accent }}>
                     PDF
                   </button>
+                  <button onClick={() => setNewPolicy({ ...p, _i: i })}
+                    className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+                    Edit
+                  </button>
                 </span>
               </div>
               <p className="text-sm text-gray-500 mt-1">{p.note}</p>
             </div>
           ))}
+          {newPolicy && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewPolicy(null)}>
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center mb-4">
+                  <div className="font-bold">{newPolicy._i != null ? "Edit policy" : "Add policy"}</div>
+                  <button onClick={() => setNewPolicy(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Policy name</div>
+                    <input value={newPolicy.name} onChange={(e) => setNewPolicy((n) => ({ ...n, name: e.target.value }))}
+                      placeholder="e.g. Job-site safety policy" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Updated</div>
+                    <input value={newPolicy.updated} onChange={(e) => setNewPolicy((n) => ({ ...n, updated: e.target.value }))}
+                      placeholder="e.g. Dec 2026" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Summary</div>
+                    <textarea value={newPolicy.note} onChange={(e) => setNewPolicy((n) => ({ ...n, note: e.target.value }))} rows="3"
+                      placeholder="What the policy covers" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <button
+                      onClick={() => {
+                        if (!newPolicy.name.trim()) return;
+                        const { _i, ...clean } = { ...newPolicy, name: newPolicy.name.trim() };
+                        setPolicies((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        logActivity("Owner", _i != null ? "editPolicy" : "addPolicy", clean.name);
+                        setNewPolicy(null);
+                      }}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      {newPolicy._i != null ? "Save policy" : "Add policy"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {section === "licenses" && (
-        <DataTable lift head={["License", "Issuer", "Expires", "Status", "Document"]}
-          data={d.licenses.map((l) => [l.name, l.issuer, l.expires, l.status,
+        <div>
+          <div className="flex justify-end mb-4">
+            <button onClick={() => setNewLicense({ name: "", issuer: "", expires: "", status: "Current" })}
+              className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+              style={{ background: CONFIG.accent }}>
+              + Add license
+            </button>
+          </div>
+          <DataTable lift head={["License", "Issuer", "Expires", "Status", "Document", ""]}
+            data={licenses.map((l, i) => [l.name, l.issuer, l.expires, l.status,
             <button key="d" onClick={() => downloadDocPdf("License record", [
               ["License", l.name], ["Issuer", l.issuer], ["Expires", l.expires], ["Status", l.status],
             ], "license-" + l.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), CONFIG)}
               className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
               style={{ background: CONFIG.accent }}>
               PDF
+            </button>,
+            <button key="e" onClick={() => setNewLicense({ ...l, _i: i })}
+              className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+              Edit
             </button>])} />
+          {newLicense && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewLicense(null)}>
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center mb-4">
+                  <div className="font-bold">{newLicense._i != null ? "Edit license" : "Add license"}</div>
+                  <button onClick={() => setNewLicense(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">License / record name</div>
+                    <input value={newLicense.name} onChange={(e) => setNewLicense((n) => ({ ...n, name: e.target.value }))}
+                      placeholder="e.g. General liability insurance" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Issuer</div>
+                    <input value={newLicense.issuer} onChange={(e) => setNewLicense((n) => ({ ...n, issuer: e.target.value }))}
+                      placeholder="e.g. State licensing board" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Expires</div>
+                    <input value={newLicense.expires} onChange={(e) => setNewLicense((n) => ({ ...n, expires: e.target.value }))}
+                      placeholder="e.g. Jun 2027" className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Status</div>
+                    <select value={newLicense.status} onChange={(e) => setNewLicense((n) => ({ ...n, status: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
+                      {["Current", "Renew soon", "Expired"].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <button
+                      onClick={() => {
+                        if (!newLicense.name.trim()) return;
+                        const { _i, ...clean } = { ...newLicense, name: newLicense.name.trim() };
+                        setLicenses((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        logActivity("Owner", _i != null ? "editLicense" : "addLicense", clean.name);
+                        setNewLicense(null);
+                      }}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      {newLicense._i != null ? "Save license" : "Add license"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {section === "dashboard" && (
         <>
