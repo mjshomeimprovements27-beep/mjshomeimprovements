@@ -523,7 +523,7 @@ function Hero({ wide }) {
   return (
     <div className="relative h-[480px] w-full rounded-xl overflow-hidden shadow-lg mb-8 -mx-10 group cursor-pointer" onClick={(e) => { if (e.target.tagName !== "INPUT") e.currentTarget.querySelector("input.hero-photo").click(); }}>
       {img ? (
-        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" />
+        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 70%" }} />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-100" style={{ background: `linear-gradient(160deg, ${CONFIG.primary}, ${CONFIG.accent})` }}>
           <div className="text-4xl mb-2">&#128247;</div>
@@ -701,29 +701,35 @@ function About() {
         </ul>
       </div>
       {/* meet the team */}
-      <h2 className="font-bold text-3xl text-center mb-8">Meet the team</h2>
+      <h2 className="font-bold text-3xl text-center mb-8">Meet the Team</h2>
       <div className="grid grid-cols-2 gap-8">
         <div className={"p-5 " + glass}>
           <div className="h-40 rounded-lg bg-stone-100 border border-black/10 flex flex-col items-center justify-center text-stone-500 text-xs mb-4">
             <div className="text-2xl mb-1">&#128100;</div>
-            Matt
+            MJ O&#39;Hara
           </div>
-          <div className="font-bold">Matt</div>
-          <div className="text-sm font-semibold text-gray-400 mb-2">Owner / Operator</div>
-          <p className="text-gray-600 text-sm leading-relaxed mb-3">Runs every job personally: quoting, scheduling, and quality control. Fully insured, every job.</p>
+          <div className="font-bold">MJ O&#39;Hara</div>
+          <div className="text-sm font-semibold text-gray-400 mb-2">President · Crew Leader · Sales</div>
+          <p className="text-gray-600 text-sm leading-relaxed mb-3">I&#39;m MJ, the owner of MJ&#39;s Home Improvements. I started this business three years ago by going door to door, introducing myself to homeowners, and asking if they wanted pressure washing services. It slowly expanded into general landscaping, started with smaller jobs, and I slowly built it into the business it is today, taking on projects I had never dreamed of.</p>
+          <p className="text-gray-600 text-sm leading-relaxed mb-3">I&#39;ve personally built MJ&#39;s Home Improvements from the ground up. I still talk directly with customers, prepare estimates, and work solo or with my crew on our projects. When you hire us, you&#39;re not dealing with a salesperson or a large company, you&#39;re working directly with the person responsible for making sure the job gets done right, so nothing is lost in communication.</p>
+          <p className="text-gray-600 text-sm leading-relaxed mb-3">Since starting, we&#39;ve worked with more than 250 local customers in the Twin Cities and surrounding communities. A lot of our work now comes from repeat customers and referrals, which means a lot to me because that&#39;s how I know people trust our work. I take pride in being dependable, keeping customers updated, and leaving every property looking better than when we arrived.</p>
           <div className="text-sm text-gray-500 space-y-0.5">
             <div>{CONFIG.phone}</div>
-            <div>{CONFIG.email}</div>
+            <div>MJ@mjshomeimprovements.net</div>
           </div>
         </div>
         <div className={"p-5 " + glass}>
           <div className="h-40 rounded-lg bg-stone-100 border border-black/10 flex flex-col items-center justify-center text-stone-500 text-xs mb-4">
             <div className="text-2xl mb-1">&#128100;</div>
-            The crew
+            Marco Rodriguez-House
           </div>
-          <div className="font-bold">The crew</div>
-          <div className="text-sm font-semibold text-gray-400 mb-2">Trained local helpers</div>
-          <p className="text-gray-600 text-sm leading-relaxed mb-3">A small, reliable Twin Cities crew for mowing, cleanups, hauling, and snow. Same faces on your property every visit.</p>
+          <div className="font-bold">Marco Rodriguez-House</div>
+          <div className="text-sm font-semibold text-gray-400 mb-2">Crew Leader · General Company Consult</div>
+          <p className="text-gray-600 text-sm leading-relaxed mb-3">The most recent addition to our team, Marco has joined with the goal of company growth. He mainly runs the management side of the business, while still working in the field, with expertise in property maintenance and landscape design. When not working for MJ&#39;s, he is an avid nordic skier with a love for the outdoors.</p>
+          <div className="text-sm text-gray-500 space-y-0.5">
+            <div>{CONFIG.phone}</div>
+            <div>{CONFIG.email}</div>
+          </div>
         </div>
       </div>
       {/* contact details from CONFIG */}
