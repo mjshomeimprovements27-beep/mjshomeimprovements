@@ -133,8 +133,11 @@ const DEMO_DATA = {
 function callServer(action, params) {
   if (!CONFIG.backendUrl) return Promise.resolve(null);
   const url = CONFIG.backendUrl + "?action=" + encodeURIComponent(action);
-  const opts = params
-    ? { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(params), redirect: "follow" }
+  /* admin actions carry the server-issued session token, exactly like the
+     live site's original management layer (token in memory only) */
+  const body = ADMIN_ACTIONS[action] ? Object.assign({ token: SESSION || "" }, params || {}) : params;
+  const opts = body
+    ? { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body), redirect: "follow" }
     : { method: "GET", redirect: "follow" };
   return fetch(url, opts)
     .then((r) => r.json())
@@ -144,6 +147,22 @@ function callServer(action, params) {
     })
     .catch((e) => { console.warn("server unreachable:", e); return null; });
 }
+
+/* server session token: issued by the server's login action, kept in memory
+   only (never localStorage, never in the code), lost on refresh or logout */
+let SESSION = null;
+/* server actions that require the session token; mirrors the server's
+   admin action list. login is deliberately absent (it authenticates) */
+const ADMIN_ACTIONS = {
+  tbq: 1, tbc: 1, done: 1, clients: 1, quoteJob: 1, completeJob: 1, toggleTax: 1,
+  dismiss: 1, assignCrew: 1, setWage: 1, submitHours: 1, uploadPhoto: 1,
+  pendingHours: 1, confirmHours: 1, rejectHours: 1, payroll: 1, payEmployee: 1,
+  setConfig: 1, expenses: 1, expensesView: 1, taxData: 1, crewData: 1, addExpense: 1,
+  delExpense: 1, ensureRecurring: 1, onboarding: 1, setOnboard: 1, setCrewAddr: 1,
+  logout: 1, reqHistory: 1, markPaid: 1, unmarkPaid: 1, sendReminder: 1, markLost: 1,
+  unmarkLost: 1, followUp: 1, resendQuote: 1, sources: 1, clientDetail: 1,
+  setClientNotes: 1, importClients: 1, activity: 1, backupNow: 1, backups: 1,
+};
 
 /* visit session id, like the live site's VISIT_SID */
 const VISIT_SID = "s" + Math.random().toString(36).slice(2, 11);
@@ -169,6 +188,13 @@ const liveReviews = GOOGLE_REVIEWS.map((r) => ({ ...r }));
    lands here; the submitLocation server seam persists them once the
    Apps Script gains that public action */
 const liveTrucks = [];
+
+/* local persistence for console records: survives page refreshes while the
+   tokened server read/write actions are being wired (interim measure; the
+   server remains the eventual system of record) */
+const STORE_KEY = "mjs-console-v1";
+const loadStore = () => { try { return JSON.parse((typeof localStorage !== "undefined" && localStorage.getItem(STORE_KEY)) || "{}"); } catch (e) { return {}; } };
+const saveStore = (data) => { try { if (typeof localStorage !== "undefined") localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { /* storage full or blocked */ } };
 
 /* visit tracking: every page view is logged like the MJ Data Server Visits sheet */
 const visitLog = [
@@ -1103,9 +1129,7 @@ function MonthGrid({ year, monthIndex, events, mini }) {
 
 function Console({ section = "dashboard", go }) {
   /* password gate - management only; locks again when the page is left */
-  const [unlocked, setUnlocked] = useState(true); // TEMP: unlocked during setup; switch back to false before finishing
-  const [pw, setPw] = useState("");
-  const [error, setError] = useState(false);
+  /* console entry is gated at the App level via the server login action */
   const [calView, setCalView] = useState("month"); // calendar view: day / week / month / year
   /* reports page: the projection is driven only by planned jobs; there are no user-adjustable variables */
   /* fiscal-year actuals: 150 logged work days (about 75% of a year's ~200 work days),
@@ -1164,8 +1188,8 @@ function Console({ section = "dashboard", go }) {
   const [histType, setHistType] = useState("Line"); // chart type: line / scatter / bar
   /* inventory: editable local copy plus live search; expenses are editable too,
      so refilling an item logs a matching expense that appears on the Expenses page */
-  const [inventory, setInventory] = useState(DEMO_DATA.inventory);
-  const [expenses, setExpenses] = useState(DEMO_DATA.expenses);
+  const [inventory, setInventory] = useState(() => { const st = loadStore(); return st.inventory || DEMO_DATA.inventory; });
+  const [expenses, setExpenses] = useState(() => { const st = loadStore(); return st.expenses || DEMO_DATA.expenses; });
   /* refill: opens a form to pick quantity, unit price, and a receipt photo;
      submitting restocks the item and writes the purchase into the expenses ledger */
   const [refill, setRefill] = useState(null); // { item, qty, price, pic }
@@ -1185,17 +1209,17 @@ function Console({ section = "dashboard", go }) {
   };
   const [invSearch, setInvSearch] = useState("");
   /* employees: editable local copy plus the add-employee form state */
-  const [employees, setEmployees] = useState(DEMO_DATA.employees);
+  const [employees, setEmployees] = useState(() => { const st = loadStore(); return st.employees || DEMO_DATA.employees; });
   const [newEmp, setNewEmp] = useState(null);
   /* contracts, policies, licenses: editable local copies plus their form states */
-  const [contracts, setContracts] = useState(DEMO_DATA.contracts);
-  const [policies, setPolicies] = useState(DEMO_DATA.policies);
-  const [licenses, setLicenses] = useState(DEMO_DATA.licenses);
+  const [contracts, setContracts] = useState(() => { const st = loadStore(); return st.contracts || DEMO_DATA.contracts; });
+  const [policies, setPolicies] = useState(() => { const st = loadStore(); return st.policies || DEMO_DATA.policies; });
+  const [licenses, setLicenses] = useState(() => { const st = loadStore(); return st.licenses || DEMO_DATA.licenses; });
   const [newContract, setNewContract] = useState(null);
   const [newPolicy, setNewPolicy] = useState(null);
   const [newLicense, setNewLicense] = useState(null);
   /* crew hours: logged per employee, cost computed from their hourly pay */
-  const [crewHours, setCrewHours] = useState([]);
+  const [crewHours, setCrewHours] = useState(() => { const st = loadStore(); return st.crewHours || []; });
   const [hourEntry, setHourEntry] = useState(null);
   /* generate-invoice form state for the quote requests page */
   const [fillQuote, setFillQuote] = useState(null);
@@ -1225,10 +1249,24 @@ function Console({ section = "dashboard", go }) {
   };
   /* forces a re-render when a live record is mutated in place (e.g. marking an invoice paid) */
   const [, setRerender] = useState(false);
+  /* local persistence: restore invoices/requests once, then save all console
+     records on every change so a page refresh no longer loses them */
+  const storeLoaded = React.useRef(false);
+  React.useEffect(() => {
+    if (storeLoaded.current) return;
+    storeLoaded.current = true;
+    const st = loadStore();
+    if (Array.isArray(st.invoices) && st.invoices.length) { liveInvoices.length = 0; st.invoices.forEach((v) => liveInvoices.push(v)); }
+    if (Array.isArray(st.requests) && st.requests.length) { liveRequests.length = 0; st.requests.forEach((v) => liveRequests.push(v)); }
+    setRerender((x) => !x);
+  }, []);
+  React.useEffect(() => {
+    saveStore({ employees, clients, contracts, policies, licenses, inventory, expenses, crewHours, invoices: liveInvoices, requests: liveRequests });
+  }, [employees, clients, contracts, policies, licenses, inventory, expenses, crewHours]);
   /* client file modal: full history pulled live from the console data */
   const [clientFile, setClientFile] = useState(null);
   /* clients: editable local copy, add-client form state, and the new/recurring lookup */
-  const [clients, setClients] = useState(DEMO_DATA.clients);
+  const [clients, setClients] = useState(() => { const st = loadStore(); return st.clients || DEMO_DATA.clients; });
   const [newClient, setNewClient] = useState(null);
   /* client status from the client database: anyone with 2026 jobs is recurring */
   const clientMeta = (name) => {
@@ -1310,26 +1348,9 @@ function Console({ section = "dashboard", go }) {
     return () => clearInterval(id);
   }, [section]);
   React.useEffect(() => { /* gpsTick re-run marker: positions re-read from the data source here */ }, [gpsTick]);
-  if (!unlocked) {
-    return (
-      <div className="max-w-sm mx-auto mt-16">
-        <div className={"p-6 " + glass}>
-          <h1 className="text-2xl font-bold mb-1" style={{ color: CONFIG.primary }}>Owner console</h1>
-          <p className="text-gray-400 mb-6 text-sm">management only</p>
-          <form onSubmit={(e) => { e.preventDefault(); pw === "TEST" ? setUnlocked(true) : setError(true); }}>
-            <label className="block text-sm font-semibold mb-1">Password</label>
-            <input type="password" value={pw} onChange={(e) => { setPw(e.target.value); setError(false); }}
-              className={"w-full px-3 py-2 rounded-lg border text-sm mb-2 focus:outline-none " + (error ? "border-red-400 bg-red-50" : "border-black/10")}
-              placeholder="enter password" />
-            {error && <div className="text-xs text-red-600 mb-2">incorrect password</div>}
-            <button type="submit" className="w-full py-2 rounded-lg text-white font-bold text-sm" style={{ background: CONFIG.accent }}>
-              Unlock
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  /* the console itself no longer carries a second hardcoded passcode gate;
+     entry is controlled at the App level through the server's login action
+     (the redundant local gate with the public "TEST" string was removed) */
   const d = api("dashboard", {});
   const kpi = [
     { label: "Revenue (YTD)", value: "$" + d.year.reduce((s, m) => s + m.revenue, 0).toLocaleString() },
@@ -2597,7 +2618,43 @@ export default function App() {
      SEAM: swap for the backend's real login action + session token */
   const [pinPrompt, setPinPrompt] = useState(false);
   const [pin, setPin] = useState("");
-  const tryPin = () => { if (pin === CONFIG.ownerPin) { setPin(""); setPinPrompt(false); setPage("console"); setOpen(true); } else { setPin(""); setPinPrompt(false); } };
+  const [pinError, setPinError] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const lockRef = React.useRef({ fails: 0, until: 0 }); // client-side backoff on top of the server's own lockout
+  /* console access goes through the server's login action: the real passcode
+     lives only in the Apps Script, never in this public code. When no backend
+     is configured (template/demo mode), the local CONFIG.ownerPin is used. */
+  const tryPin = async () => {
+    if (!pin.trim() || pinBusy) return;
+    if (Date.now() < lockRef.current.until) {
+      setPinError("Too many attempts. Try again in " + Math.ceil((lockRef.current.until - Date.now()) / 1000) + " seconds.");
+      return;
+    }
+    if (!CONFIG.backendUrl) {
+      if (pin === CONFIG.ownerPin) { setPin(""); setPinError(""); setPinPrompt(false); setPage("console"); setOpen(true); }
+      else { lockRef.current.fails++; if (lockRef.current.fails >= 5) lockRef.current.until = Date.now() + 60000; setPinError("Wrong access code."); }
+      return;
+    }
+    setPinBusy(true); setPinError("");
+    const res = await callServer("login", { passcode: pin, who: "Marco" });
+    setPinBusy(false);
+    if (res && res.token) {
+      SESSION = res.token;
+      lockRef.current.fails = 0;
+      setPin(""); setPinError(""); setPinPrompt(false);
+      setPage("console"); setOpen(true);
+    } else if (res && res.locked) {
+      setPinError("Too many failed attempts on the server. Try again in 15 minutes.");
+    } else if (res === null) {
+      setPinError("Server unreachable. Check your connection and try again.");
+    } else {
+      lockRef.current.fails++;
+      if (lockRef.current.fails >= 5) lockRef.current.until = Date.now() + Math.min(30000 * Math.pow(2, lockRef.current.fails - 5), 900000);
+      setPinError("Wrong access code." + (lockRef.current.fails >= 5 ? " Locked; wait before retrying." : ""));
+    }
+  };
+  /* leaving the console ends the server session, like the original site */
+  const exitConsole = () => { if (SESSION && CONFIG.backendUrl) callServer("logout", {}); SESSION = null; setPage("home"); setOpen(false); };
   const [ownerSection, setOwnerSection] = useState("dashboard"); // active section inside the owner console
   const nav = { home: "Home", services: "Services", quote: "Get a Quote", about: "About", reviews: "Reviews" };
   /* every page navigation is logged locally like the server's visit tracking,
@@ -2668,7 +2725,7 @@ export default function App() {
                   )}
                 </div>
               ))}
-              <button onClick={() => { setPage("home"); setOpen(false); }}
+              <button onClick={exitConsole}
                 className="w-full text-left py-2.5 px-3 rounded-lg mb-1 text-sm font-bold transition-all duration-150 text-gray-600 hover:bg-[#d9f0dd] hover:shadow-md hover:-translate-y-0.5">
                 Customer page
               </button>
@@ -2706,12 +2763,13 @@ export default function App() {
                     <p className="text-xs text-gray-500 mb-3">Management only. Enter the access code.</p>
                     <input type="password" value={pin} onChange={(e) => setPin(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && tryPin()}
-                      autoFocus className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm mb-3 focus:outline-none focus:border-green-700"
+                      autoFocus className={"w-full px-3 py-2 rounded-lg border text-sm mb-2 focus:outline-none " + (pinError ? "border-red-400 bg-red-50" : "border-black/10 focus:border-green-700")}
                       placeholder="Access code" />
-                    <button onClick={tryPin}
-                      className="w-full text-white font-bold rounded-lg px-4 py-2 text-sm"
+                    {pinError && <div className="text-xs text-red-600 mb-2 leading-relaxed">{pinError}</div>}
+                    <button onClick={tryPin} disabled={pinBusy}
+                      className={"w-full text-white font-bold rounded-lg px-4 py-2 text-sm " + (pinBusy ? "opacity-60" : "")}
                       style={{ background: CONFIG.primary }}>
-                      Unlock
+                      {pinBusy ? "Checking..." : "Unlock"}
                     </button>
                   </div>
                 </div>
