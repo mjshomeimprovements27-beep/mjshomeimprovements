@@ -565,7 +565,7 @@ function About() {
       <h1 className="text-4xl font-extrabold mb-12" style={{ color: CONFIG.primary }}>About</h1>
       {/* real site header photo above the story */}
       <div className="mb-6 rounded-xl overflow-hidden shadow-lg">
-        <img src="about-header.jpg" alt="MJ's Home Improvements crew at work" className="w-full h-64 object-cover" />
+        <img src="about-header.jpg" alt="MJ's Home Improvements crew at work" className="w-full h-64 object-cover" style={{ objectPosition: "center 15%" }} />
       </div>
       {/* real story text from the live site */}
       <div className={"p-6 mb-12 " + glass}>
