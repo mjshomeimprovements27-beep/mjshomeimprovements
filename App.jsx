@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { LineChart, Line, AreaChart, Area, ScatterChart, Scatter, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, CartesianGrid, Legend, ResponsiveContainer } from "recharts";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 /* ============================================================
    SERVICE BUSINESS CONSOLE - WHITE-LABEL PROTOTYPE
@@ -162,6 +164,11 @@ const liveRequests = [
 
 /* live review list shared between the public review form and the Reviews page */
 const liveReviews = GOOGLE_REVIEWS.map((r) => ({ ...r }));
+
+/* live truck pings: crew phones check in from the crew page and their GPS
+   lands here; the submitLocation server seam persists them once the
+   Apps Script gains that public action */
+const liveTrucks = [];
 
 /* visit tracking: every page view is logged like the MJ Data Server Visits sheet */
 const visitLog = [
@@ -555,6 +562,176 @@ function Services({ go }) {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/* Crew check-in page: a crew member opens the site on their phone, names
+   their vehicle, and shares GPS once; the ping appears on the console map's
+   live-trucks layer and is mirrored to the server at the submitLocation seam */
+function CrewCheckIn() {
+  const [who, setWho] = useState("");
+  const [status, setStatus] = useState(null); // {working} | {ok,...} | {error}
+  const checkIn = () => {
+    if (!navigator.geolocation) { setStatus({ error: "This phone cannot share GPS." }); return; }
+    setStatus({ working: true });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const ping = { vehicle: who.trim() || "Unlabeled", lat: pos.coords.latitude, lng: pos.coords.longitude, when: "just now" };
+        liveTrucks.unshift(ping);
+        callServer("submitLocation", { vehicle: ping.vehicle, lat: ping.lat, lng: ping.lng, sid: VISIT_SID, ua: (typeof navigator !== "undefined" && navigator.userAgent) || "" });
+        logActivity("Crew", "submitLocation", ping.vehicle + " checked in at " + ping.lat.toFixed(4) + ", " + ping.lng.toFixed(4));
+        setStatus({ ok: true, ...ping });
+      },
+      () => setStatus({ error: "GPS permission was denied or is unavailable. Allow location access and try again." }),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+  return (
+    <div className={"max-w-lg " + glass + " p-6"}>
+      <h3 className="text-xl font-bold mb-1" style={{ color: CONFIG.primary }}>Crew check-in</h3>
+      <p className="text-sm text-gray-500 mb-4">Tap below before you head out so the office map shows where you are working.</p>
+      <input className="w-full border border-gray-200 bg-white/70 rounded-lg px-3 py-2 outline-none focus:border-gray-400 transition mb-3"
+        placeholder="Your name or vehicle (e.g. Matt - Truck 1)" value={who} onChange={(e) => setWho(e.target.value)} />
+      <button type="button" onClick={checkIn} disabled={status && status.working}
+        className={"w-full text-white font-bold rounded-xl px-6 py-3 shadow-lg transition " + (status && status.working ? "opacity-60" : "hover:scale-105")}
+        style={{ background: CONFIG.accent }}>
+        {status && status.working ? "Getting GPS..." : "Check in my location"}
+      </button>
+      {status && status.error && <p className="text-sm text-red-600 mt-3">{status.error}</p>}
+      {status && status.ok && (
+        <div className="rounded-lg bg-[#f0f7f1] p-4 my-3 text-sm">
+          <div className="font-bold mb-1" style={{ color: CONFIG.primary }}>Checked in. Thank you.</div>
+          <div className="text-gray-600">{status.vehicle} &middot; {status.lat.toFixed(4)}, {status.lng.toFixed(4)}</div>
+        </div>
+      )}
+      <p className="text-xs text-gray-400 mt-3">Your location is only used for the dispatch map and is not shown to customers.</p>
+    </div>
+  );
+}
+
+/* Owner console map: Leaflet + OpenStreetMap (free, no API key) with three
+   toggleable layers: client addresses, scheduled jobs (color-scaled from
+   bright blue = soonest to dark orange = later), and live truck pings */
+function MapsSection({ clients, events }) {
+  const [layer, setLayer] = useState("clients"); // clients | jobs | trucks
+  const [geo, setGeo] = useState({}); // address -> [lat,lng] geocode cache
+  const ref = React.useRef(null);
+  const mapRef = React.useRef(null);
+  const groupRef = React.useRef(null);
+  const geoBusy = React.useRef(false);
+  /* bright blue (soonest) to dark orange (later): hsl interpolation */
+  const jobColor = (t) => "hsl(" + Math.round(197 + (24 - 197) * t) + "," + Math.round(100 + (88 - 100) * t) + "%," + Math.round(50 + (38 - 50) * t) + "%)";
+  /* init the map once */
+  React.useEffect(() => {
+    if (!ref.current || mapRef.current) return;
+    mapRef.current = L.map(ref.current, { scrollWheelZoom: true }).setView([44.9778, -93.2650], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(mapRef.current);
+    groupRef.current = L.layerGroup().addTo(mapRef.current);
+    const t = setTimeout(() => { mapRef.current && mapRef.current.invalidateSize(); }, 200);
+    return () => { clearTimeout(t); if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; groupRef.current = null; } };
+  }, []);
+  /* geocode missing client addresses one per second (Nominatim, free) */
+  React.useEffect(() => {
+    if (layer !== "clients" && layer !== "jobs") return;
+    if (geoBusy.current) return;
+    const pending = clients.filter((c) => c.address && !geo[c.address]);
+    if (pending.length === 0) return;
+    geoBusy.current = true;
+    (async () => {
+      const cache = { ...geo };
+      for (const c of pending.slice(0, 30)) {
+        try {
+          const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=" + encodeURIComponent(c.address));
+          const rows = await r.json();
+          if (rows && rows[0]) cache[c.address] = [parseFloat(rows[0].lat), parseFloat(rows[0].lon)];
+        } catch (e) { /* offline or blocked: marker silently skipped */ }
+        await new Promise((res) => setTimeout(res, 1100));
+      }
+      setGeo(cache);
+      geoBusy.current = false;
+    })();
+  }, [layer, clients, geo]);
+  /* draw the active layer whenever inputs change */
+  React.useEffect(() => {
+    if (!mapRef.current || !groupRef.current) return;
+    const g = groupRef.current;
+    g.clearLayers();
+    if (layer === "clients") {
+      let shown = 0;
+      clients.forEach((c) => {
+        const at = geo[c.address];
+        if (!at) return;
+        shown++;
+        L.circleMarker(at, { radius: 8, color: "#0f3520", weight: 2, fillColor: "#16a34a", fillOpacity: 0.85 })
+          .bindPopup("<b>" + c.name + "</b><br>" + (c.address || "") + (c.phone ? "<br>" + c.phone : ""))
+          .addTo(g);
+      });
+      if (shown === 0) L.rectangle([[44.70, -93.55], [45.25, -92.90]], { color: "#94a3b8", weight: 1, dashArray: "4" })
+        .bindPopup("No client addresses mapped yet. Add clients with street addresses (or import clients.csv) to plot them.").addTo(g);
+    } else if (layer === "jobs") {
+      /* each scheduled job is plotted at its client's address, colored by
+         how soon it is: bright blue soonest, dark orange latest */
+      const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const today = new Date();
+      const dated = [];
+      events.forEach((e) => {
+        const mi = MONTHS.indexOf(e.month);
+        if (mi < 0) return;
+        const date = new Date(2026, mi, e.day);
+        (e.jobs || []).forEach((j) => dated.push({ ...j, date, client: j.client, address: (clients.find((c) => c.name === j.client) || {}).address }));
+      });
+      const withDays = dated.map((j) => ({ ...j, days: Math.round((j.date - today) / 86400000) }));
+      const min = withDays.length ? Math.min(...withDays.map((j) => j.days)) : 0;
+      const max = withDays.length ? Math.max(...withDays.map((j) => j.days)) : 1;
+      let shown = 0;
+      withDays.forEach((j) => {
+        const at = geo[j.address];
+        if (!at) return;
+        const t = max > min ? (j.days - min) / (max - min) : 0;
+        shown++;
+        L.circleMarker(at, { radius: 9, color: "#1f2937", weight: 1, fillColor: jobColor(t), fillOpacity: 0.9 })
+          .bindPopup("<b>" + j.client + "</b><br>" + j.service + "<br>" + (j.time || "time TBD") + "<br>" + (j.days <= 0 ? "today/overdue" : "in " + j.days + " days"))
+          .addTo(g);
+      });
+      if (shown === 0) L.rectangle([[44.70, -93.55], [45.25, -92.90]], { color: "#94a3b8", weight: 1, dashArray: "4" })
+        .bindPopup("No scheduled jobs with mapped client addresses yet. Schedule jobs from invoices and add client addresses.").addTo(g);
+    } else {
+      if (liveTrucks.length === 0) {
+        L.rectangle([[44.70, -93.55], [45.25, -92.90]], { color: "#94a3b8", weight: 1, dashArray: "4" })
+          .bindPopup("No truck pings yet. A crew member checks in from their phone: Menu > crew check-in on the site.").addTo(g);
+      }
+      liveTrucks.forEach((t) => {
+        L.circleMarker([t.lat, t.lng], { radius: 10, color: "#7f1d1d", weight: 2, fillColor: "#dc2626", fillOpacity: 0.9 })
+          .bindPopup("<b>" + t.vehicle + "</b><br>" + t.when + "<br>" + t.lat.toFixed(4) + ", " + t.lng.toFixed(4))
+          .addTo(g);
+      });
+    }
+  }, [layer, clients, events, geo]);
+  const layerLabels = { clients: "Client addresses", jobs: "Scheduled jobs", trucks: "Live trucks" };
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2 mb-4">
+        {Object.keys(layerLabels).map((k) => (
+          <button key={k} onClick={() => setLayer(k)}
+            className={"px-4 py-1.5 rounded-lg text-sm font-bold transition-all duration-150 " + (layer === k ? "text-white shadow-md" : "text-gray-600 hover:bg-[#d9f0dd] hover:shadow-md hover:-translate-y-0.5")}
+            style={layer === k ? { background: CONFIG.accent } : {}}>
+            {layerLabels[k]}
+          </button>
+        ))}
+      </div>
+      <div className={"rounded-xl overflow-hidden shadow-lg " + glass} style={{ height: 560 }}>
+        <div ref={ref} className="w-full h-full" />
+      </div>
+      {layer === "jobs" && (
+        <div className="flex items-center gap-3 mt-3 text-xs text-gray-500">
+          <span>soonest</span>
+          <span className="inline-block w-40 rounded" style={{ height: 10, background: "linear-gradient(to right, hsl(197,100%,50%), hsl(24,88%,38%))" }}></span>
+          <span>later</span>
+        </div>
+      )}
+      {layer === "trucks" && <p className="text-xs text-gray-400 mt-3">Trucks appear here when crew check in from their phones (Menu &gt; crew check-in). Pings currently last for the session; the server seam (submitLocation) will store history once wired.</p>}
+      {layer === "clients" && <p className="text-xs text-gray-400 mt-3">Addresses are looked up with the free OpenStreetMap geocoder, one per second, the first time the console opens.</p>}
     </div>
   );
 }
@@ -2344,6 +2521,9 @@ function Console({ section = "dashboard", go }) {
           )}
         </div>
       )}
+      {section === "map" && (
+        <MapsSection clients={clients} events={liveEvents} />
+      )}
       {section === "dashboard" && (
         <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -2433,6 +2613,7 @@ export default function App() {
   const ownerMenu = [
     { name: "Dashboard", page: "dashboard" },
     { name: "Calendar", page: "calendar" },
+    { name: "Map", page: "map" },
     { name: "Inbox", children: ["Quote requests", "Pending invoices", "Filled invoices"] },
     { name: "Finances", children: ["Invoices", "Payroll", "Expenses", "Taxes", "Reports"] },
     { name: "Jobs", children: ["Live"] },
@@ -2441,7 +2622,7 @@ export default function App() {
     { name: "Legal", children: ["Contracts", "Licenses", "Policies"] },
   ];
   const [openMenu, setOpenMenu] = useState(null); // which owner drop-down is expanded
-  const PAGES = { home: <Home wide={!open} go={(k) => { if (k === "quote") goQuote(); else setPage(k); }} />, services: <Services go={goQuote} />, reviews: <Reviews />, quote: <QuoteForm preselect={quotePreselect} />, about: <About />, console: <Console section={ownerSection} go={setOwnerSection} /> };
+  const PAGES = { home: <Home wide={!open} go={(k) => { if (k === "quote") goQuote(); else setPage(k); }} />, services: <Services go={goQuote} />, reviews: <Reviews />, quote: <QuoteForm preselect={quotePreselect} />, about: <About />, crew: <CrewCheckIn />, console: <Console section={ownerSection} go={setOwnerSection} /> };
   return (
     <div className="min-h-screen flex bg-[#f4f3ef] text-stone-800 overflow-x-hidden">
       {/* Sidebar: expanded panel, or collapsed rail with the menu button */}
@@ -2509,6 +2690,11 @@ export default function App() {
               <button onClick={() => setPinPrompt(true)}
                 className="mt-2 text-xs text-gray-400 hover:text-gray-700 underline underline-offset-2 text-left">
                 owner console access
+              </button>
+              {/* crew GPS check-in: opens the phone check-in page */}
+              <button onClick={() => { setPage("crew"); setOpen(false); }}
+                className="mt-1 text-xs text-gray-400 hover:text-gray-700 underline underline-offset-2 text-left">
+                crew check-in
               </button>
               {pinPrompt && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPinPrompt(false)}>
