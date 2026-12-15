@@ -155,7 +155,7 @@ let SESSION = null;
    admin action list. login is deliberately absent (it authenticates) */
 const ADMIN_ACTIONS = {
   tbq: 1, tbc: 1, done: 1, clients: 1, quoteJob: 1, completeJob: 1, toggleTax: 1,
-  dismiss: 1, assignCrew: 1, setWage: 1, submitHours: 1, uploadPhoto: 1,
+  dismiss: 1, assignCrew: 1, setCrew: 1, setSchedule: 1, cancelJob: 1, setWage: 1, submitHours: 1, uploadPhoto: 1,
   pendingHours: 1, confirmHours: 1, rejectHours: 1, payroll: 1, payEmployee: 1,
   setConfig: 1, expenses: 1, expensesView: 1, taxData: 1, crewData: 1, addExpense: 1,
   delExpense: 1, ensureRecurring: 1, onboarding: 1, setOnboard: 1, setCrewAddr: 1,
@@ -1235,6 +1235,10 @@ function Console({ section = "dashboard", go }) {
   const [hourEntry, setHourEntry] = useState(null);
   /* generate-invoice form state for the quote requests page */
   const [fillQuote, setFillQuote] = useState(null);
+  /* v6: assign-crew modal for the scheduled jobs page ({ job, crew }) */
+  const [crewAssign, setCrewAssign] = useState(null);
+  /* v6: reschedule modal for the scheduled jobs page ({ job, date }) */
+  const [reschedule, setReschedule] = useState(null);
   /* add-expense form state; saving writes the local list (persisted via the
      autosave effect) AND, when a server session is active, calls the server's
      existing tokened addExpense action (sheet tab Expenses; server assigns the
@@ -1566,15 +1570,47 @@ function Console({ section = "dashboard", go }) {
       )}
       {section === "scheduled jobs" && (() => {
         /* live scheduled jobs straight from the server's Scheduled tab (tbc):
-           everything quoted and booked but not yet completed */
+           everything quoted and booked but not yet completed. Lost/declined
+           quotes leave the pipeline and move to the lost panel below */
         const jobs = (srv && srv.tbc) || [];
-        const rowsOut = jobs.map((j) => {
+        const isLost = (j) => j.quoteStatus === "Lost" || j.quoteStatus === "Declined";
+        const isOut = (j) => isLost(j) || j.quoteStatus === "Cancelled";
+        const toRow = (j) => {
           const total = (Number(j.laborEst) || 0) + (Number(j.materialsEst) || 0) + (Number(j.gasEst) || 0);
           const tax = j.taxExempt ? 0 : Math.round(total * TAX_RATE * 100) / 100;
           return { id: j.id, client: j.client, services: (j.services || []).join(", "), date: j.scheduleDate || "",
-            crew: (j.crew || []).join(", ") || "\u2013", quote: j.quoteStatus || "\u2013",
+            crew: (j.crew || []).join(", ") || "\u2013", crewList: j.crew || [], quote: j.quoteStatus || "\u2013",
             total: total + tax, recurring: j.recurring || "" };
-        });
+        };
+        const rowsOut = jobs.filter((j) => !isOut(j)).map(toRow);
+        const lostRows = jobs.filter(isOut).map(toRow);
+        /* success rate: of the quotes that reached a decision (accepted vs
+           lost/declined), the share accepted. Completed jobs count as won
+           (they left the Scheduled tab by being finished), jobs booked
+           directly from the console ("Not sent") and quotes still awaiting
+           a reply are excluded. Cancelled jobs count as neither won nor lost */
+        const won = jobs.filter((j) => j.quoteStatus === "Accepted").length + ((srv && srv.done) || []).length;
+        const lost = jobs.filter(isLost).length;
+        const cancelled = jobs.filter((j) => j.quoteStatus === "Cancelled").length;
+        const decided = won + lost;
+        const successRate = decided ? Math.round((won / decided) * 100) + "%" : "\u2013";
+        /* shared writer for the per-row status buttons: calls the tokened
+           action, updates srv.tbc locally, and logs the activity */
+        const setStatus = async (r, action, status, why) => {
+          if (SESSION && CONFIG.backendUrl) {
+            const res = await callServer(action, action === "setSchedule" ? { jobId: r.id, scheduleDate: r.date } : { id: r.id });
+            if (res && res.ok) {
+              setSrv((s) => ({ ...s, tbc: (s.tbc || []).map((j) => (j.id === r.id ? (status ? { ...j, quoteStatus: status } : { ...j, scheduleDate: r.date }) : j)) }));
+              logActivity("Owner", action, "Job #" + r.id + " (" + r.client + ") " + why);
+            } else {
+              logActivity("System", action, "Could not save: " + ((res && res.error) || "no response"));
+            }
+          }
+        };
+        const markLost = (r, undo) => setStatus(r, undo ? "unmarkLost" : "markLost", undo ? "Sent" : "Lost", undo ? "reopened in the pipeline" : "marked lost — client turned the quote down");
+        const cancelJob = (r, undo) => setStatus(r, undo ? "unmarkLost" : "cancelJob", undo ? "Sent" : "Cancelled", undo ? "reopened after cancellation" : "cancelled by the client");
+        const reopenJob = (r) => setStatus(r, "unmarkLost", "Sent", "reopened in the pipeline");
+        const saveSchedule = (r) => setStatus(r, "setSchedule", null, "rescheduled to " + (r.date || "(no date)"));
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1583,6 +1619,10 @@ function Console({ section = "dashboard", go }) {
                 { label: "Accepted quotes", value: String(rowsOut.filter((r) => r.quote === "Accepted").length) },
                 { label: "Awaiting response", value: String(rowsOut.filter((r) => r.quote === "Sent").length) },
                 { label: "Booked value", value: "$" + rowsOut.reduce((s, r) => s + r.total, 0).toLocaleString() },
+                { label: "Lost quotes", value: String(lost) },
+                { label: "Cancelled", value: String(cancelled) },
+                { label: "Success rate", value: successRate },
+                { label: "Lost value", value: "$" + lostRows.reduce((s, r) => s + r.total, 0).toLocaleString() },
               ].map((k) => (
                 <div key={k.label} className={"p-4 " + glass}>
                   <div className="text-gray-500 text-sm">{k.label}</div>
@@ -1590,10 +1630,128 @@ function Console({ section = "dashboard", go }) {
                 </div>
               ))}
             </div>
-            <DataTable lift head={["Job", "Client", "Services", "Date", "Crew", "Quote status", "Total", "Recurring"]}
+            <DataTable lift head={["Job", "Client", "Services", "Date", "Crew", "Quote status", "Total", "Recurring", "Actions"]}
               data={rowsOut.map((r) => ["#" + r.id, r.client, r.services, r.date || "\u2013", r.crew, r.quote,
-                "$" + r.total.toLocaleString(), r.recurring || "\u2013"])} />
-            <p className="text-xs text-gray-400">Live from the Scheduled tab; completed jobs move to the invoice lists automatically.</p>
+                "$" + r.total.toLocaleString(), r.recurring || "\u2013",
+                <span key={"ac" + r.id} className="flex items-center gap-1 whitespace-nowrap">
+                  <button key={"ce" + r.id} onClick={() => setCrewAssign({ job: r, crew: r.crewList.slice() })}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                    style={{ background: CONFIG.accent }}>
+                    {r.crewList.length ? "Edit crew" : "Assign crew"}
+                  </button>
+                  {/* v6: client turned the quote down — mark it lost; it leaves the
+                      pipeline (row stays in the sheet, calendar event gets the ❌) */}
+                  <button key={"ml" + r.id} onClick={() => markLost(r, false)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white bg-red-500 hover:bg-red-600 transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+                    Mark lost
+                  </button>
+                  {/* v6: reschedule — new date modal; the calendar event moves too */}
+                  <button key={"rs" + r.id} onClick={() => setReschedule({ job: r, date: r.date || "" })}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white bg-gray-500 hover:bg-gray-600 transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+                    Reschedule
+                  </button>
+                  {/* v6: client cancels — row kept, calendar gets the ❌, not a lost quote */}
+                  <button key={"cx" + r.id} onClick={() => cancelJob(r, false)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-gray-700 bg-black/10 hover:bg-black/20 transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+                    Cancel
+                  </button>
+                </span>])} />
+            <p className="text-xs text-gray-400">Live from the Scheduled tab; completed jobs move to the invoice lists automatically. Crew changes save to the sheet and update the Google Calendar event.</p>
+            {/* v6: assign-crew modal — checkboxes of active employees; saving calls the
+                tokened setCrew action, which rewrites the job's Crew column and re-syncs
+                the calendar event */}
+            {crewAssign && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setCrewAssign(null)}>
+                <div className="w-full max-w-sm rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex justify-between items-center mb-4">
+                    <div>
+                      <div className="font-bold">Assign crew</div>
+                      <div className="text-xs text-gray-400">Job #{crewAssign.job.id} &middot; {crewAssign.job.client} &middot; {crewAssign.job.date || "no date"}</div>
+                    </div>
+                    <button onClick={() => setCrewAssign(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 mb-3">
+                    {employees.filter((e) => (e.status || "Active") === "Active").map((e) => (
+                      <label key={e.name} className="flex items-center gap-2 text-sm text-gray-700 bg-black/[0.03] rounded-lg px-2 py-1.5 cursor-pointer hover:bg-[#d9f0dd] transition-colors duration-150">
+                        <input type="checkbox" checked={crewAssign.crew.indexOf(e.name) > -1}
+                          onChange={(ev) => setCrewAssign((c) => ({ ...c, crew: ev.target.checked ? c.crew.concat(e.name) : c.crew.filter((n) => n !== e.name) }))} />
+                        {e.name}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex justify-end pt-2 gap-2">
+                    <button onClick={() => setCrewAssign(null)}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-gray-500 hover:bg-[#d9f0dd]">Cancel</button>
+                    <button
+                      onClick={async () => {
+                        if (SESSION && CONFIG.backendUrl) {
+                          const res = await callServer("setCrew", { jobId: crewAssign.job.id, crew: crewAssign.crew });
+                          if (res && res.ok) {
+                            setSrv((s) => ({ ...s, tbc: (s.tbc || []).map((j) => (j.id === crewAssign.job.id ? { ...j, crew: crewAssign.crew } : j)) }));
+                            logActivity("Owner", "setCrew", "Job #" + crewAssign.job.id + " crew set to " + (crewAssign.crew.join(", ") || "none"));
+                          } else {
+                            logActivity("System", "setCrew", "Crew could not be saved: " + ((res && res.error) || "no response"));
+                          }
+                        }
+                        setCrewAssign(null);
+                      }}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      Save crew
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {/* v6: reschedule modal — new date only; crew, quote, and everything
+                else stay attached, and the Google Calendar event moves with it */}
+            {reschedule && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setReschedule(null)}>
+                <div className="w-full max-w-sm rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex justify-between items-center mb-4">
+                    <div>
+                      <div className="font-bold">Reschedule job</div>
+                      <div className="text-xs text-gray-400">Job #{reschedule.job.id} &middot; {reschedule.job.client} &middot; currently {reschedule.job.date || "undated"}</div>
+                    </div>
+                    <button onClick={() => setReschedule(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">New job date</div>
+                    <input type="date" value={reschedule.date} onChange={(e) => setReschedule((m) => ({ ...m, date: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                    <div className="text-xs text-gray-500 mt-1">The calendar event moves to the new day automatically.</div>
+                  </div>
+                  <div className="flex justify-end pt-4 gap-2">
+                    <button onClick={() => setReschedule(null)}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-gray-500 hover:bg-[#d9f0dd]">Cancel</button>
+                    <button
+                      onClick={() => { if (reschedule.date) { saveSchedule(reschedule); setReschedule(null); } }}
+                      className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      Save new date
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {/* v6: lost quotes — kept for the success rate, out of the pipeline.
+                Reopen puts the row back as "Sent" (awaiting response) */}
+            {lostRows.length > 0 && (
+              <div className={"p-4 " + glass}>
+                <div className="flex justify-between items-baseline mb-2">
+                  <div className="font-bold text-sm">Lost &amp; cancelled ({lostRows.length})</div>
+                  <div className="text-xs text-gray-400">Kept for the records and the success rate; not part of the booked pipeline</div>
+                </div>
+                <DataTable lift head={["Job", "Client", "Services", "Date", "Quote status", "Value", "Actions"]}
+                  data={lostRows.map((r) => ["#" + r.id, r.client, r.services, r.date || "\u2013", r.quote,
+                    "$" + r.total.toLocaleString(),
+                    <button key={"ro" + r.id} onClick={() => reopenJob(r)}
+                      className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                      style={{ background: CONFIG.accent }}>
+                      Reopen
+                    </button>])} />
+              </div>
+            )}
           </div>
         );
       })()}
@@ -1617,7 +1775,7 @@ function Console({ section = "dashboard", go }) {
               </div>
               {/* generating the invoice removes the request: it now lives in the invoices list */}
               <div className="mt-4">
-                <button onClick={() => setFillQuote({ req: r, materials: 0, labor: 0, retainer: 0, scheduled: "" })}
+                <button onClick={() => setFillQuote({ req: r, materials: 0, labor: 0, retainer: 0, scheduled: "", crew: [] })}
                   className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                   style={{ background: CONFIG.accent }}>
                   Generate invoice
@@ -1674,22 +1832,55 @@ function Console({ section = "dashboard", go }) {
                       Invoice due <span className="font-semibold" style={{ color: CONFIG.primary }}>{dueBeforeJob(fillQuote.scheduled)}</span> (day before the job)
                     </div>
                   </div>
+                  {/* v6: assign crew while generating the invoice; the list is saved to
+                      the job's Crew column and shows on the Google Calendar event */}
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-1">Assign crew</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {employees.filter((e) => (e.status || "Active") === "Active").map((e) => (
+                        <label key={e.name} className="flex items-center gap-2 text-sm text-gray-700 bg-black/[0.03] rounded-lg px-2 py-1.5 cursor-pointer hover:bg-[#d9f0dd] transition-colors duration-150">
+                          <input type="checkbox" checked={fillQuote.crew.indexOf(e.name) > -1}
+                            onChange={(ev) => setFillQuote((f) => ({ ...f, crew: ev.target.checked ? f.crew.concat(e.name) : f.crew.filter((n) => n !== e.name) }))} />
+                          {e.name}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="text-xs text-gray-400 mt-1">{fillQuote.crew.length ? "Crew: " + fillQuote.crew.join(", ") : "No crew assigned yet; you can assign later from Scheduled jobs."}</div>
+                  </div>
                   <div className="flex justify-end pt-2 gap-2">
                     <button onClick={() => setFillQuote(null)}
                       className="px-4 py-2 rounded-lg text-sm font-bold text-gray-500 hover:bg-[#d9f0dd]">Cancel</button>
                     <button
-                      onClick={() => {
+                      onClick={async () => {
                         const req = fillQuote.req;
                         const total = fillQuote.materials + fillQuote.labor + fillQuote.retainer;
-                        const invoiceId = 3000 + liveInvoices.length + 1;
+                        let invoiceId = 3000 + liveInvoices.length + 1;
+                        /* v6: a server request (from the Requests sheet) becomes a real
+                           Scheduled row via the tokened quoteJob action — the sheet gets the
+                           quote breakdown and the crew assignment, and the server creates
+                           the Google Calendar event (calSync). The retainer rides in the
+                           gas field so the server total matches the invoice total. */
+                        let serverJob = false;
+                        if (req.server && SESSION && CONFIG.backendUrl && req.ts) {
+                          const res = await callServer("quoteJob", {
+                            ts: new Date(req.ts).getTime(), name: req.name,
+                            labor: fillQuote.labor, materials: fillQuote.materials, gas: fillQuote.retainer,
+                            scheduleDate: fillQuote.scheduled || "", taxExempt: false, sendQuote: false,
+                            crew: fillQuote.crew,
+                          });
+                          if (res && res.ok && res.id) {
+                            invoiceId = res.id; serverJob = true;
+                            logActivity("System", "quoteJob", "Server job #" + res.id + " created in the Scheduled tab" + (fillQuote.crew.length ? " with crew " + fillQuote.crew.join(", ") : "") + "; calendar event synced");
+                          } else {
+                            logActivity("System", "quoteJob", "Server job could not be created: " + ((res && res.error) || "no response"));
+                          }
+                        }
                         /* the request is removed: the invoice now carries it.
-                           A server request (from the Requests sheet) is also
-                           marked Dismissed there via the tokened dismiss
-                           action, so the sheet and the console stay in sync */
-                        if (req.server && SESSION && CONFIG.backendUrl && req.ts) callServer("dismiss", { ts: new Date(req.ts).getTime(), name: req.name });
+                           A server request was already marked Quoted by quoteJob,
+                           so only browser-only requests need nothing further */
                         const idx = liveRequests.indexOf(req);
                         if (idx > -1) liveRequests.splice(idx, 1);
-                        addJobToCalendar(req.client, req.service, fillQuote.scheduled);
+                        if (!serverJob) addJobToCalendar(req.client, req.service, fillQuote.scheduled);
                         liveInvoices.unshift({
                           id: invoiceId, client: req.client, amount: total, due: dueBeforeJob(fillQuote.scheduled), status: "Unpaid",
                           materials: fillQuote.materials, labor: fillQuote.labor, retainer: fillQuote.retainer,
