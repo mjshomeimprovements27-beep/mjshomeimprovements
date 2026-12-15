@@ -523,7 +523,7 @@ function Hero({ wide }) {
   return (
     <div className="relative h-[480px] w-full rounded-xl overflow-hidden shadow-lg mb-8 -mx-10 group cursor-pointer" onClick={(e) => { if (e.target.tagName !== "INPUT") e.currentTarget.querySelector("input.hero-photo").click(); }}>
       {img ? (
-        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 70%" }} />
+        <img src={img} alt="Company photo" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 30%" }} />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-100" style={{ background: `linear-gradient(160deg, ${CONFIG.primary}, ${CONFIG.accent})` }}>
           <div className="text-4xl mb-2">&#128247;</div>
@@ -730,6 +730,27 @@ function About() {
             <div>{CONFIG.phone}</div>
             <div>{CONFIG.email}</div>
           </div>
+        </div>
+      </div>
+      {/* coming soon team members */}
+      <div className="grid grid-cols-2 gap-8 mt-8">
+        <div className={"p-5 " + glass + " opacity-80"}>
+          <div className="h-40 rounded-lg bg-stone-100 border border-black/10 border-dashed flex flex-col items-center justify-center text-stone-400 text-xs mb-4">
+            <div className="text-2xl mb-1">&#128100;</div>
+            Coming soon
+          </div>
+          <div className="font-bold text-gray-500">Coming soon</div>
+          <div className="text-sm font-semibold text-gray-400 mb-2">New crew member</div>
+          <p className="text-gray-500 text-sm leading-relaxed mb-3">We&#39;re growing. A new crew member is joining the MJ&#39;s Home Improvements team soon.</p>
+        </div>
+        <div className={"p-5 " + glass + " opacity-80"}>
+          <div className="h-40 rounded-lg bg-stone-100 border border-black/10 border-dashed flex flex-col items-center justify-center text-stone-400 text-xs mb-4">
+            <div className="text-2xl mb-1">&#128100;</div>
+            Coming soon
+          </div>
+          <div className="font-bold text-gray-500">Coming soon</div>
+          <div className="text-sm font-semibold text-gray-400 mb-2">New crew member</div>
+          <p className="text-gray-500 text-sm leading-relaxed mb-3">We&#39;re growing. A new crew member is joining the MJ&#39;s Home Improvements team soon.</p>
         </div>
       </div>
       {/* contact details from CONFIG */}
