@@ -162,6 +162,8 @@ const ADMIN_ACTIONS = {
   /* v4 console record actions (server v4) */
   records: 1, saveContract: 1, delContract: 1, savePolicy: 1, delPolicy: 1,
   saveLicense: 1, delLicense: 1, saveInventory: 1, delInventory: 1,
+  /* v5: employee/client persistence + truck pings (submitLocation is public) */
+  saveEmployee: 1, saveClient: 1, truckPings: 1,
   logout: 1, reqHistory: 1, markPaid: 1, unmarkPaid: 1, sendReminder: 1, markLost: 1,
   unmarkLost: 1, followUp: 1, resendQuote: 1, sources: 1, clientDetail: 1,
   setClientNotes: 1, importClients: 1, activity: 1, backupNow: 1, backups: 1,
@@ -759,7 +761,7 @@ function MapsSection({ clients, events }) {
           <span>later</span>
         </div>
       )}
-      {layer === "trucks" && <p className="text-xs text-gray-400 mt-3">Trucks appear here when crew check in from their phones (Menu &gt; crew check-in). Pings currently last for the session; the server seam (submitLocation) will store history once wired.</p>}
+      {layer === "trucks" && <p className="text-xs text-gray-400 mt-3">Trucks appear here when crew check in from their phones (Menu &gt; crew check-in). Pings persist to the server's Trucks tab, so the last known position of every vehicle shows on any device.</p>}
       {layer === "clients" && <p className="text-xs text-gray-400 mt-3">Addresses are looked up with the free OpenStreetMap geocoder, one per second, the first time the console opens.</p>}
     </div>
   );
@@ -1251,6 +1253,18 @@ function Console({ section = "dashboard", go }) {
       if (res && res.ok && res.id) { rec.serverId = res.id; setExpenses((list) => list.map((e) => (e === rec ? { ...rec } : e))); logActivity("System", "addExpense", "server row " + res.id); }
     }
   };
+  /* v5 record removal: drops the row locally and, when a session is active,
+     deletes the matching server row (delX actions key on name/item) */
+  const removeRecord = (kind, obj) => {
+    if (typeof window !== "undefined" && !window.confirm("Remove this " + kind + "? This also deletes the row on the server.")) return;
+    const act = { contract: ["delContract", "name"], policy: ["delPolicy", "name"], license: ["delLicense", "name"], item: ["delInventory", "item"] }[kind];
+    if (kind === "contract") setContracts((l) => l.filter((x) => x !== obj));
+    if (kind === "policy") setPolicies((l) => l.filter((x) => x !== obj));
+    if (kind === "license") setLicenses((l) => l.filter((x) => x !== obj));
+    if (kind === "item") setInventory((l) => l.filter((x) => x !== obj));
+    logActivity("Owner", act[0], (obj.name || obj.item || ""));
+    if (SESSION && CONFIG.backendUrl) callServer(act[0], { [act[1]]: obj.name || obj.item });
+  };
   /* remove an expense: deletes the server row when it has one (delExpense
      takes the EX-#### id), then drops the local row */
   const removeExpense = async (e) => {
@@ -1406,8 +1420,8 @@ function Console({ section = "dashboard", go }) {
   React.useEffect(() => {
     if (!SESSION || !CONFIG.backendUrl) return;
     let alive = true;
-    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {}), callServer("records", {})])
-      .then(([reqs, jobs, cls, exps, recs]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [], recs: recs || null }); })
+    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {}), callServer("records", {}), callServer("tbc", {}), callServer("truckPings", {})])
+      .then(([reqs, jobs, cls, exps, recs, tbc, trucks]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [], recs: recs || null, tbc: tbc || [], trucks: trucks || [] }); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -1448,6 +1462,16 @@ function Console({ section = "dashboard", go }) {
     if (recs.policies && recs.policies.length) setPolicies((list) => recs.policies.concat(list.filter((x) => !recs.policies.some((c) => c.name === x.name))));
     if (recs.licenses && recs.licenses.length) setLicenses((list) => recs.licenses.concat(list.filter((x) => !recs.licenses.some((c) => c.name === x.name))));
     if (recs.inventory && recs.inventory.length) setInventory((list) => recs.inventory.concat(list.filter((x) => !recs.inventory.some((c) => c.item === x.item))));
+    /* v5: employees come from the Crew tab (console shape); browser-only rows kept */
+    if (recs.employees && recs.employees.length) setEmployees((list) => recs.employees.concat(list.filter((x) => !recs.employees.some((c) => c.name === x.name))));
+    // eslint-disable-next-line
+  }, [srv]);
+  /* v5: truck pings from the server's Trucks tab repopulate the map's
+     live-trucks layer, so crew check-ins persist across sessions */
+  React.useEffect(() => {
+    if (!srv || !srv.trucks || !srv.trucks.length) return;
+    srv.trucks.forEach((t) => { if (!liveTrucks.some((x) => x.vehicle === t.vehicle)) liveTrucks.push({ ...t, when: t.when || "earlier" }); });
+    setRerender((x) => !x);
     // eslint-disable-next-line
   }, [srv]);
   const kpi = [
@@ -1540,6 +1564,39 @@ function Console({ section = "dashboard", go }) {
           )}
         </div>
       )}
+      {section === "scheduled jobs" && (() => {
+        /* live scheduled jobs straight from the server's Scheduled tab (tbc):
+           everything quoted and booked but not yet completed */
+        const jobs = (srv && srv.tbc) || [];
+        const rowsOut = jobs.map((j) => {
+          const total = (Number(j.laborEst) || 0) + (Number(j.materialsEst) || 0) + (Number(j.gasEst) || 0);
+          const tax = j.taxExempt ? 0 : Math.round(total * TAX_RATE * 100) / 100;
+          return { id: j.id, client: j.client, services: (j.services || []).join(", "), date: j.scheduleDate || "",
+            crew: (j.crew || []).join(", ") || "\u2013", quote: j.quoteStatus || "\u2013",
+            total: total + tax, recurring: j.recurring || "" };
+        });
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                { label: "Scheduled jobs", value: String(rowsOut.length) },
+                { label: "Accepted quotes", value: String(rowsOut.filter((r) => r.quote === "Accepted").length) },
+                { label: "Awaiting response", value: String(rowsOut.filter((r) => r.quote === "Sent").length) },
+                { label: "Booked value", value: "$" + rowsOut.reduce((s, r) => s + r.total, 0).toLocaleString() },
+              ].map((k) => (
+                <div key={k.label} className={"p-4 " + glass}>
+                  <div className="text-gray-500 text-sm">{k.label}</div>
+                  <div className="text-xl font-bold" style={{ color: CONFIG.primary }}>{k.value}</div>
+                </div>
+              ))}
+            </div>
+            <DataTable lift head={["Job", "Client", "Services", "Date", "Crew", "Quote status", "Total", "Recurring"]}
+              data={rowsOut.map((r) => ["#" + r.id, r.client, r.services, r.date || "\u2013", r.crew, r.quote,
+                "$" + r.total.toLocaleString(), r.recurring || "\u2013"])} />
+            <p className="text-xs text-gray-400">Live from the Scheduled tab; completed jobs move to the invoice lists automatically.</p>
+          </div>
+        );
+      })()}
       {section === "quote requests" && (
         <div className="space-y-4">
           {reqList.map((r) => (
@@ -2208,6 +2265,9 @@ function Console({ section = "dashboard", go }) {
                         if (!newEmp.name.trim()) return;
                         const { _i, ...clean } = { ...newEmp, name: newEmp.name.trim(), status: newEmp.status || "Active" };
                         setEmployees((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        /* v5: also persist to the Crew tab (upsert by name;
+                            pay -> HourlyWage, Inactive -> Active=false) */
+                        if (SESSION && CONFIG.backendUrl) callServer("saveEmployee", { name: clean.name, pay: clean.pay, role: clean.role, phone: clean.phone, status: clean.status });
                         logActivity("Owner", _i != null ? "editEmployee" : "addEmployee", clean.name + " \u00b7 " + clean.role);
                         setNewEmp(null);
                       }}
@@ -2283,11 +2343,17 @@ function Console({ section = "dashboard", go }) {
                 <span key="s" className={"px-2 py-1 rounded-full text-xs font-semibold " + (it.onHand <= it.reorderAt ? "bg-red-100 text-red-700" : it.onHand <= it.reorderAt * 2 ? "bg-yellow-100 text-yellow-700" : "bg-green-100 text-green-700")}>
                   {it.onHand <= it.reorderAt ? "Reorder" : it.onHand <= it.reorderAt * 2 ? "Low" : "OK"}
                 </span>,
-                <button key="rf" onClick={() => openRefill(it)}
-                  className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
-                  style={{ background: CONFIG.accent }}>
-                  Refill
-                </button>])} />
+                <span key="a" className="flex items-center gap-1 whitespace-nowrap">
+                  <button key="rf" onClick={() => openRefill(it)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                    style={{ background: CONFIG.accent }}>
+                    Refill
+                  </button>
+                  <button key="x" onClick={() => removeRecord("item", it)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-red-600 border border-red-200 hover:bg-red-50 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+                    Remove
+                  </button>
+                </span>])} />
           {/* refill form: quantity, unit price, and a receipt photo, logged to expenses on submit */}
           {refill && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setRefill(null)}>
@@ -2407,6 +2473,8 @@ function Console({ section = "dashboard", go }) {
                         setClients((list) => _i != null
                           ? list.map((x, k) => k === _i ? clean : x)
                           : list.concat({ ...clean, visits2026: clean.visits2026 || 0, billed2026: clean.billed2026 || 0 }));
+                        /* v5: also persist to the Clients tab (upsert by name) */
+                        if (SESSION && CONFIG.backendUrl) callServer("saveClient", { name: clean.name, phone: clean.phone, email: clean.email, address: clean.address, status: clean.status, source: clean.source, optin: !!clean.optin, notes: clean.notes });
                         logActivity("Owner", _i != null ? "editClient" : "addClient", clean.name);
                         setNewClient(null);
                       }}
@@ -2492,6 +2560,10 @@ function Console({ section = "dashboard", go }) {
             <button key="e" onClick={() => setNewContract({ ...c, _i: i })}
               className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
               Edit
+            </button>,
+            <button key="x" onClick={() => removeRecord("contract", c)}
+              className="text-xs font-bold px-3 py-1 rounded-md text-red-600 border border-red-200 hover:bg-red-50 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+              Remove
             </button>])} />
           {newContract && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewContract(null)}>
@@ -2571,6 +2643,10 @@ function Console({ section = "dashboard", go }) {
                     className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
                     Edit
                   </button>
+                  <button key="x" onClick={() => removeRecord("policy", p)}
+                    className="text-xs font-bold px-3 py-1 rounded-md text-red-600 border border-red-200 hover:bg-red-50 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+                    Remove
+                  </button>
                 </span>
               </div>
               <p className="text-sm text-gray-500 mt-1">{p.note}</p>
@@ -2642,6 +2718,10 @@ function Console({ section = "dashboard", go }) {
             <button key="e" onClick={() => setNewLicense({ ...l, _i: i })}
               className="text-xs font-bold px-3 py-1 rounded-md border border-black/10 bg-white hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
               Edit
+            </button>,
+            <button key="x" onClick={() => removeRecord("license", l)}
+              className="text-xs font-bold px-3 py-1 rounded-md text-red-600 border border-red-200 hover:bg-red-50 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150">
+              Remove
             </button>])} />
           {newLicense && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setNewLicense(null)}>
@@ -2869,7 +2949,7 @@ export default function App() {
     { name: "Dashboard", page: "dashboard" },
     { name: "Calendar", page: "calendar" },
     { name: "Map", page: "map" },
-    { name: "Inbox", children: ["Quote requests", "Pending invoices", "Filled invoices"] },
+    { name: "Inbox", children: ["Quote requests", "Scheduled jobs", "Pending invoices", "Filled invoices"] },
     { name: "Finances", children: ["Invoices", "Payroll", "Expenses", "Taxes", "Reports"] },
     { name: "Analytics", children: ["Website visits", "Ad campaigns"] },
     { name: "Records", children: ["Employees", "Inventory", "Clients"] },
