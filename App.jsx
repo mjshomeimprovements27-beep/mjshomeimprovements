@@ -159,6 +159,9 @@ const ADMIN_ACTIONS = {
   pendingHours: 1, confirmHours: 1, rejectHours: 1, payroll: 1, payEmployee: 1,
   setConfig: 1, expenses: 1, expensesView: 1, taxData: 1, crewData: 1, addExpense: 1,
   delExpense: 1, ensureRecurring: 1, onboarding: 1, setOnboard: 1, setCrewAddr: 1,
+  /* v4 console record actions (server v4) */
+  records: 1, saveContract: 1, delContract: 1, savePolicy: 1, delPolicy: 1,
+  saveLicense: 1, delLicense: 1, saveInventory: 1, delInventory: 1,
   logout: 1, reqHistory: 1, markPaid: 1, unmarkPaid: 1, sendReminder: 1, markLost: 1,
   unmarkLost: 1, followUp: 1, resendQuote: 1, sources: 1, clientDetail: 1,
   setClientNotes: 1, importClients: 1, activity: 1, backupNow: 1, backups: 1,
@@ -1205,6 +1208,13 @@ function Console({ section = "dashboard", go }) {
     syncQueue.push({ kind: "expense", client: "Supply purchase (" + refill.item.item + ")", amount: cost, when: "just now",
       receipt: refill.pic ? "receipt.pdf attached" : "no receipt" });
     logActivity("System", "notifySlack", "Expense of $" + cost + " queued for website sync" + (refill.pic ? " with receipt PDF" : ""));
+    /* v4: the new on-hand count also persists to the Inventory tab;
+        the purchase also lands in the Expenses tab like other expenses */
+    if (SESSION && CONFIG.backendUrl) {
+      const it = refill.item;
+      callServer("saveInventory", { item: it.item, onHand: (it.onHand || 0) + refill.qty, unitCost: it.unitCost || 0, reorderAt: it.reorderAt || 0, category: it.category || "" });
+      callServer("addExpense", { date: new Date().toISOString().slice(0, 10), category: "Materials", vendor: "Supply purchase (" + it.item + ")", description: "Inventory refill", amount: cost, salesTax: 0, deductible: true, method: "Cash", recurring: "One-time" });
+    }
     setRefill(null);
   };
   const [invSearch, setInvSearch] = useState("");
@@ -1396,8 +1406,8 @@ function Console({ section = "dashboard", go }) {
   React.useEffect(() => {
     if (!SESSION || !CONFIG.backendUrl) return;
     let alive = true;
-    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {})])
-      .then(([reqs, jobs, cls, exps]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [] }); })
+    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {}), callServer("records", {})])
+      .then(([reqs, jobs, cls, exps, recs]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [], recs: recs || null }); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -1427,6 +1437,17 @@ function Console({ section = "dashboard", go }) {
   React.useEffect(() => {
     if (!srv || !srv.expenses.length) return;
     setExpenses((list) => srv.expenses.map((e) => ({ date: fmtDay(e.Date), vendor: e.Vendor || "", category: e.Category || "Other", amount: Number(e.Amount) || 0, description: e.Description || "", method: e.Method || "", pic: null, serverId: e.ID })).concat(list.filter((x) => !x.serverId)));
+    // eslint-disable-next-line
+  }, [srv]);
+  /* v4 record hydration: the server's Contracts/Policies/Licenses/Inventory
+     tabs join the local lists once; rows only in the browser are kept */
+  React.useEffect(() => {
+    const recs = srv && srv.recs;
+    if (!recs) return;
+    if (recs.contracts && recs.contracts.length) setContracts((list) => recs.contracts.concat(list.filter((x) => !recs.contracts.some((c) => c.name === x.name))));
+    if (recs.policies && recs.policies.length) setPolicies((list) => recs.policies.concat(list.filter((x) => !recs.policies.some((c) => c.name === x.name))));
+    if (recs.licenses && recs.licenses.length) setLicenses((list) => recs.licenses.concat(list.filter((x) => !recs.licenses.some((c) => c.name === x.name))));
+    if (recs.inventory && recs.inventory.length) setInventory((list) => recs.inventory.concat(list.filter((x) => !recs.inventory.some((c) => c.item === x.item))));
     // eslint-disable-next-line
   }, [srv]);
   const kpi = [
@@ -2244,7 +2265,10 @@ function Console({ section = "dashboard", go }) {
               <p className="text-sm text-gray-500 mb-3">That item is not in the inventory yet. Add it now?</p>
               <button
                 onClick={() => {
-                  setInventory((list) => list.concat({ item: invSearch.trim(), category: "Uncategorized", onHand: 0, reorderAt: 1, unitCost: 0 }));
+                  const item = invSearch.trim();
+                  setInventory((list) => list.concat({ item, category: "Uncategorized", onHand: 0, reorderAt: 1, unitCost: 0 }));
+                  /* v4: also persist to the Inventory tab (upsert by item) */
+                  if (SESSION && CONFIG.backendUrl) callServer("saveInventory", { item, onHand: 0, unitCost: 0, reorderAt: 1, category: "Uncategorized" });
                   setInvSearch("");
                 }}
                 className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
@@ -2505,6 +2529,8 @@ function Console({ section = "dashboard", go }) {
                         if (!newContract.name.trim()) return;
                         const { _i, ...clean } = { ...newContract, name: newContract.name.trim() };
                         setContracts((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        /* v4: also persist to the Contracts tab (upsert by name) */
+                        if (SESSION && CONFIG.backendUrl) callServer("saveContract", { name: clean.name, client: clean.client, signed: clean.signed, status: clean.status });
                         logActivity("Owner", _i != null ? "editContract" : "addContract", clean.name);
                         setNewContract(null);
                       }}
@@ -2579,6 +2605,8 @@ function Console({ section = "dashboard", go }) {
                         if (!newPolicy.name.trim()) return;
                         const { _i, ...clean } = { ...newPolicy, name: newPolicy.name.trim() };
                         setPolicies((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        /* v4: also persist to the Policies tab (upsert by name) */
+                        if (SESSION && CONFIG.backendUrl) callServer("savePolicy", { name: clean.name, updated: clean.updated, note: clean.note });
                         logActivity("Owner", _i != null ? "editPolicy" : "addPolicy", clean.name);
                         setNewPolicy(null);
                       }}
@@ -2651,6 +2679,8 @@ function Console({ section = "dashboard", go }) {
                         if (!newLicense.name.trim()) return;
                         const { _i, ...clean } = { ...newLicense, name: newLicense.name.trim() };
                         setLicenses((list) => _i != null ? list.map((x, k) => k === _i ? clean : x) : list.concat(clean));
+                        /* v4: also persist to the Licenses tab (upsert by name) */
+                        if (SESSION && CONFIG.backendUrl) callServer("saveLicense", { name: clean.name, issuer: clean.issuer, expires: clean.expires, status: clean.status });
                         logActivity("Owner", _i != null ? "editLicense" : "addLicense", clean.name);
                         setNewLicense(null);
                       }}
