@@ -284,22 +284,30 @@ function QuoteForm({ preselect }) {
     const m = sizeMul[est.size] * urgMul[est.urgency];
     return [Math.round(lo * m / 10) * 10, Math.round(hi * m / 10) * 10];
   })();
+  /* v7 anti-spam: honeypot field (bots fill it, humans never see it) plus a
+     fast-submit check - a form filled in under 1.5 seconds is a bot. Both are
+     silently dropped: the bot sees the thank-you screen and moves on, while
+     nothing reaches the server or the inbox. */
+  const [openedAt] = React.useState(Date.now());
+  const isBot = () => !!String(form.hp || "").trim() || Date.now() - openedAt < 1500;
   /* submitting the form pushes the request straight into the console inbox,
      logs the visit like the server's Visits sheet, and records an activity entry */
   const submit = (e) => {
     e.preventDefault();
+    const bot = isBot();
     const src = (typeof document !== "undefined" && document.referrer ? document.referrer.replace(/^https?:\/\//, "").split("/")[0] : "direct") || "direct";
     /* SEAM -> MJ Data Server public action submitQuote, matching the live
        site's payload exactly (lowercase keys, services array, visitor source
        stamped into details). The live site uploads photos as
        {name, mime, base64}; this template counts them until the deploy. */
-    callServer("submitQuote", {
+    if (bot) logActivity("System", "spamBlock", "Blocked a bot submission on the quote form" + (form.hp ? " (honeypot)" : " (too fast)"));
+    else callServer("submitQuote", {
       name: form.name, phone: form.phone, email: form.email,
       address: form.address, services: form.services, details: (form.details || "") + (src !== "direct" ? "\n[visitor came from: " + src + "]" : ""),
       when: form.wantedBy || "", urgency: form.urgency, source: src,
-      optin: form.optin, photos: form.photos.length,
+      optin: form.optin, photos: form.photos.length, hp: form.hp,
     });
-    liveRequests.unshift({
+    if (!bot) liveRequests.unshift({
       id: 2007 + liveRequests.length,
       client: form.name,
       service: form.services.join(", ") || "Not specified",
@@ -382,6 +390,11 @@ function QuoteForm({ preselect }) {
             </select>
             <input className={inputCls} type="date" value={form.wantedBy} onChange={set("wantedBy")} title="Wanted by" />
           </div>
+          {/* v7 honeypot: hidden from humans (off-screen, no label, autocomplete off),
+              bots fill it and the submission is silently dropped */}
+          <input type="text" name="company2" tabIndex={-1} autoComplete="off" aria-hidden="true"
+            value={form.hp || ""} onChange={set("hp")}
+            style={{ position: "absolute", left: "-9999px", top: "auto", width: 1, height: 1, opacity: 0 }} />
           <textarea className={inputCls} rows="3" placeholder="Tell us about the job" value={form.details} onChange={set("details")} />
           <div>
             <input type="file" accept="image/*" multiple onChange={(e) => setForm({ ...form, photos: Array.from(e.target.files || []) })}
