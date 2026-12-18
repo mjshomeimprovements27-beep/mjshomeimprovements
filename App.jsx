@@ -157,6 +157,7 @@ const ADMIN_ACTIONS = {
   tbq: 1, tbc: 1, done: 1, clients: 1, quoteJob: 1, completeJob: 1, toggleTax: 1,
   dismiss: 1, assignCrew: 1, setCrew: 1, setSchedule: 1, cancelJob: 1, setWage: 1, submitHours: 1, uploadPhoto: 1,
   pendingHours: 1, confirmHours: 1, rejectHours: 1, payroll: 1, payEmployee: 1,
+  squareCheckout: 1, adStats: 1,
   setConfig: 1, expenses: 1, expensesView: 1, taxData: 1, crewData: 1, addExpense: 1,
   delExpense: 1, ensureRecurring: 1, onboarding: 1, setOnboard: 1, setCrewAddr: 1,
   /* v4 console record actions (server v4) */
@@ -1289,8 +1290,41 @@ function Console({ section = "dashboard", go }) {
     logActivity("Owner", "delExpense", "$" + e.amount + " " + e.vendor);
     if (e.serverId && SESSION && CONFIG.backendUrl) await callServer("delExpense", { id: e.serverId });
   };
-  /* payment recording: method (Cash / Check / Card), date, and the Stripe link seam */
+  /* payment recording: method (Cash / Check / Card), date, and the Square link seam */
   const [payModal, setPayModal] = useState(null);
+  /* v7 crew hours + payroll: hours entry writes the sheet's HoursLog via the
+     tokened submitHours action; Pay buttons write the Payroll tab via payEmployee */
+  const [hoursForm, setHoursForm] = useState(null);
+  const [payEmp, setPayEmp] = useState(null);
+  const saveHours = async () => {
+    const f = hoursForm;
+    if (!f || !f.name || !(Number(f.hours) > 0)) return;
+    const emp = employees.find((x) => x.name === f.name);
+    const owed = Math.round(Number(f.hours) * (emp ? emp.pay : 0) * 100) / 100;
+    setCrewHours((list) => list.concat({ who: f.name, hours: Number(f.hours), jobId: Number(f.jobId) || 0, when: f.when || "today", owed, note: f.note || "" }));
+    logActivity("Owner", "submitHours", f.hours + "h logged for " + f.name + (f.jobId ? " on job #" + f.jobId : "") + (owed ? ", owed $" + owed : ""));
+    if (SESSION && CONFIG.backendUrl) {
+      const res = await callServer("submitHours", { name: f.name, jobId: Number(f.jobId) || 0, hours: Number(f.hours) });
+      if (!res) logActivity("System", "submitHours", "Hours could not be saved to the sheet (server unreachable)");
+    }
+    setHoursForm(null);
+    setRerender((x) => !x);
+  };
+  const savePayEmp = async () => {
+    const f = payEmp;
+    if (!f || !(Number(f.amount) > 0)) return;
+    logActivity("Owner", "payEmployee", "Paid " + f.name + " $" + f.amount + (f.checkNo ? " (check " + f.checkNo + ")" : ""));
+    if (SESSION && CONFIG.backendUrl) {
+      const res = await callServer("payEmployee", { name: f.name, amount: Number(f.amount), checkNo: f.checkNo || "", jobId: 0 });
+      if (!res) {
+        logActivity("System", "payEmployee", "Payment could not be saved to the sheet (server unreachable)");
+      } else {
+        setSrv((st) => st ? { ...st, pay: st.pay ? { ...st.pay, paid: (st.pay.paid || []).concat({ Name: f.name, Gross: Number(f.amount), PaidDate: new Date().toISOString(), CheckNo: f.checkNo || "", Status: "Paid" }) } : st.pay } : st);
+      }
+    }
+    setPayEmp(null);
+    setRerender((x) => !x);
+  };
   const recordPayment = (v, method, date) => {
     v.status = "Paid";
     v.method = method;
@@ -1302,18 +1336,19 @@ function Console({ section = "dashboard", go }) {
     setPayModal(null);
     setRerender((x) => !x);
   };
-  /* Stripe seam: ask the server for a hosted checkout link for this invoice.
-     The server's stripeCheckout action (Stripe secret key in Apps Script
-     Script Properties, never in this public code) returns { url }; until it
-     exists the button opens the modal with a notice instead */
-  const requestStripeLink = async (v) => {
-    const res = await callServer("stripeCheckout", { invoiceId: v.id, client: v.client, amount: v.amount });
+  /* Square seam: ask the server for a hosted checkout link for this invoice.
+     The server's squareCheckout action (Square access token + location id in
+     Apps Script Script Properties, never in this public code) creates the
+     order and returns { url }; until Square is configured the button opens
+     the modal with a notice instead */
+  const requestSquareLink = async (v) => {
+    const res = await callServer("squareCheckout", { id: v.id, client: v.client, amount: v.amount });
     if (res && res.url) {
       v.payLink = res.url;
-      logActivity("System", "stripeCheckout", "Online payment link created for invoice #" + v.id);
+      logActivity("System", "squareCheckout", "Online payment link created for invoice #" + v.id);
       setRerender((x) => !x);
     } else {
-      setPayModal({ invoice: v, method: "Cash", date: "", notice: "Online payment is not wired yet. The server needs the stripeCheckout action (Matt creates the Stripe account, the secret key goes into Apps Script Script Properties). Cash, check, and card payments can be recorded now." });
+      setPayModal({ invoice: v, method: "Cash", date: "", notice: "Online payment is not wired yet. The server needs the Square keys (Matt creates the Square account; the access token and location id go into Apps Script Script Properties as SQUARE_ACCESS_TOKEN and SQUARE_LOCATION_ID). Cash, check, and card payments can be recorded now." });
     }
   };
   /* forces a re-render when a live record is mutated in place (e.g. marking an invoice paid) */
@@ -1437,8 +1472,8 @@ function Console({ section = "dashboard", go }) {
   React.useEffect(() => {
     if (!SESSION || !CONFIG.backendUrl) return;
     let alive = true;
-    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {}), callServer("records", {}), callServer("tbc", {}), callServer("truckPings", {})])
-      .then(([reqs, jobs, cls, exps, recs, tbc, trucks]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [], recs: recs || null, tbc: tbc || [], trucks: trucks || [] }); })
+    Promise.all([callServer("tbq", {}), callServer("done", {}), callServer("clients", {}), callServer("expensesView", {}), callServer("records", {}), callServer("tbc", {}), callServer("truckPings", {}), callServer("payroll", {}), callServer("adStats", {})])
+      .then(([reqs, jobs, cls, exps, recs, tbc, trucks, pay, ads]) => { if (alive) setSrv({ reqs: reqs || [], jobs: jobs || [], clients: cls || [], expenses: exps || [], recs: recs || null, tbc: tbc || [], trucks: trucks || [], pay: pay || null, ads: ads || null }); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -1936,12 +1971,12 @@ function Console({ section = "dashboard", go }) {
               </button>
               {v.payLink
                 ? <a key="l" href={v.payLink} target="_blank" rel="noopener noreferrer"
-                    className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#635bff" }}>
-                    Stripe link
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#2e7d32" }}>
+                    Square link
                   </a>
-                : <button key="l" onClick={() => requestStripeLink(v)}
-                    className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#635bff" }}>
-                    Stripe
+                : <button key="l" onClick={() => requestSquareLink(v)}
+                    className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#2e7d32" }}>
+                    Square
                   </button>}
             </span>,
             <button key="d" onClick={() => downloadInvoicePdf(v, CONFIG)}
@@ -1965,12 +2000,12 @@ function Console({ section = "dashboard", go }) {
                   </button>
                   {v.payLink
                     ? <a key="l" href={v.payLink} target="_blank" rel="noopener noreferrer"
-                        className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#635bff" }}>
-                        Stripe link
+                        className="text-xs font-bold px-2 py-1 rounded-md text-white" style={{ background: "#2e7d32" }}>
+                        Square link
                       </a>
-                    : <button key="l" onClick={() => requestStripeLink(v)}
-                        className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#635bff" }}>
-                        Stripe
+                    : <button key="l" onClick={() => requestSquareLink(v)}
+                        className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5" style={{ background: "#2e7d32" }}>
+                        Square
                       </button>}
                 </span>
               : <span key="p" className="text-xs text-gray-600 whitespace-nowrap">{v.method || "Paid"}{v.paidOn ? " \u00b7 " + v.paidOn : ""}</span>,
@@ -1980,26 +2015,122 @@ function Console({ section = "dashboard", go }) {
               PDF
             </button>])} />
       )}
+            {section === "ads" && (() => {
+        /* v7 ad telemetry: Visits + Requests aggregates from the server's
+           adStats action - which referrer, source, and campaign produces leads */
+        const a = (srv && srv.ads) || null;
+        const kpi = (label, val) => (
+          <div key={label} className={"p-4 " + glass}>
+            <div className="text-gray-500 text-sm">{label}</div>
+            <div className="text-xl font-bold" style={{ color: CONFIG.primary }}>{val}</div>
+          </div>
+        );
+        const table = (title, rows2) => rows2 && rows2.length > 0 ? (
+          <div>
+            <div className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">{title}</div>
+            <DataTable lift head={["Source", "Count"]} data={rows2.map((r) => [r[0], r[1]])} />
+          </div>
+        ) : null;
+        const conv = a && a.total > 0 ? Math.round((a.quotes / a.total) * 1000) / 10 : 0;
+        const maxDay = a && a.byDay && a.byDay.length ? Math.max.apply(null, a.byDay.map((d2) => d2[1])) : 0;
+        return (
+          <div className="space-y-4">
+            {!a && <div className="text-sm text-gray-500">Ad statistics load from the server after login.</div>}
+            {a && (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {kpi("Total visits", a.total.toLocaleString())}
+                  {kpi("Unique sessions", a.sessions.toLocaleString())}
+                  {kpi("Last 30 days", a.last30.toLocaleString())}
+                  {kpi("Quote requests", a.quotes.toLocaleString())}
+                </div>
+                {a.byDay && a.byDay.length > 0 && (
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Visits, last 14 days</div>
+                    <div className="flex items-end gap-1.5 h-32 px-1">
+                      {a.byDay.map((d2) => (
+                        <div key={d2[0]} className="flex-1 flex flex-col items-center justify-end h-full" title={d2[0] + ": " + d2[1] + " visits"}>
+                          <div className="w-full rounded-t" style={{ background: CONFIG.accent, height: Math.max(6, (d2[1] / maxDay) * 100) + "%" }} />
+                          <div className="text-[9px] text-gray-400 mt-1">{d2[0].slice(5)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {table("Visits by source", a.bySource)}
+                  {table("Quotes by source (conversion " + conv + "%)", a.quotesBySource)}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {table("Visits by campaign", a.byCampaign)}
+                  {table("Visits by referrer", a.byReferrer)}
+                </div>
+                {table("Top pages", a.byPage)}
+              </>
+            )}
+          </div>
+        );
+      })()}
       {section === "payroll" && (() => {
-        /* payroll computed live from logged crew hours x each employee's rate */
+        /* payroll computed live from logged crew hours x each employee's rate;
+           v7: Log hours writes the sheet's HoursLog, Pay writes the Payroll tab */
         const rows = employees.map((e) => {
-          const hrs = crewHours.filter((h) => h.who === e.name).reduce((s, h) => s + h.hours, 0);
+          const hrs = crewHours.filter((h) => h.who === e.name).reduce((s2, h) => s2 + h.hours, 0);
           return { e, hrs, gross: hrs * e.pay };
         });
-        const total = rows.reduce((s, r) => s + r.gross, 0);
+        const total = rows.reduce((s2, r) => s2 + r.gross, 0);
+        const conJobs = (srv && srv.pay && srv.pay.jobs) || [];
+        const paidRows = (srv && srv.pay && srv.pay.paid) || [];
         return (
-          <div>
-            <div className="flex justify-between items-baseline mb-4">
+          <div className="space-y-4">
+            <div className="flex justify-between items-baseline">
               <span className="text-sm text-gray-500">Current pay period, from logged crew hours</span>
               <span className="text-sm">Total payroll: <span className="font-bold" style={{ color: CONFIG.primary }}>${Math.round(total).toLocaleString()}</span></span>
             </div>
-            <DataTable lift head={["Employee", "Role", "Hours logged", "Rate", "Gross pay", "Payslip"]}
+            <div className="flex justify-end">
+              <button onClick={() => setHoursForm({ name: "", jobId: "", hours: "", when: "", note: "" })}
+                className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: CONFIG.accent }}>
+                Log hours
+              </button>
+            </div>
+            <DataTable lift head={["Employee", "Role", "Hours logged", "Rate", "Gross pay", "Payslip", "Pay"]}
               data={rows.map((r) => [r.e.name, r.e.role, r.hrs, "$" + r.e.pay + "/hr", "$" + Math.round(r.gross).toLocaleString(),
                 <button key="p" onClick={() => downloadPayslipPdf(r.e, r.hrs, r.gross, CONFIG)}
                   className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                   style={{ background: CONFIG.accent }}>
                   PDF
+                </button>,
+                <button key="x" onClick={() => setPayEmp({ name: r.e.name, amount: String(Math.round(r.gross)), checkNo: "" })}
+                  className="text-xs font-bold px-2 py-1 rounded-md text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                  style={{ background: CONFIG.primary }}
+                  disabled={!(r.gross > 0)}>
+                  Pay
                 </button>])} />
+            <div>
+              <div className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Hours log</div>
+              <DataTable lift head={["Date", "Employee", "Job", "Hours", "Owed", "Note", "Remove"]}
+                data={crewHours.slice().reverse().map((h) => [h.when || "today", h.who, h.jobId ? "#" + h.jobId : "-", h.hours,
+                  h.owed ? "$" + h.owed : "-", h.note || "",
+                  <button key="r" onClick={() => { logActivity("Owner", "delHours", h.hours + "h for " + h.who); setCrewHours((list) => list.filter((x) => x !== h)); setRerender((x) => !x); }}
+                    className="text-xs font-bold px-2 py-1 rounded-md bg-red-50 text-red-600 hover:bg-red-100 transition-colors duration-150">
+                    Remove
+                  </button>])} />
+            </div>
+            {paidRows.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Payments recorded on the sheet</div>
+                <DataTable lift head={["Paid", "Employee", "Gross", "Check", "Status"]}
+                  data={paidRows.slice().reverse().map((py) => [fmtDay(py.PaidDate || py.WeekStart), py.Name, "$" + (Number(py.Gross) || 0).toLocaleString(), py.CheckNo || "-", py.Status || "Paid"])} />
+              </div>
+            )}
+            {conJobs.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Contractor labor by job (50% share basis)</div>
+                <DataTable lift head={["Job", "Client", "Labor quoted", "Labor paid", "Completed"]}
+                  data={conJobs.map((jb) => ["#" + jb.id, jb.client, "$" + (Number(jb.laborEst) || 0).toLocaleString(), "$" + (Number(jb.laborPaid) || 0).toLocaleString(), jb.completedDate || "-"])} />
+              </div>
+            )}
           </div>
         );
       })()}
@@ -3038,6 +3169,101 @@ function Console({ section = "dashboard", go }) {
       </div>
       </>
       )}
+      {/* v7 log-hours modal: employee, optional job, hours; writes the HoursLog */}
+      {hoursForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setHoursForm(null)}>
+          <div className="w-full max-w-sm rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <div className="font-bold">Log crew hours</div>
+                <div className="text-xs text-gray-400">Saved to the HoursLog tab of the sheet</div>
+              </div>
+              <button onClick={() => setHoursForm(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Employee</div>
+                <select value={hoursForm.name} onChange={(e) => setHoursForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700">
+                  <option value="">Choose employee</option>
+                  {employees.map((e) => <option key={e.name} value={e.name}>{e.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Job (optional)</div>
+                <select value={hoursForm.jobId} onChange={(e) => setHoursForm((f) => ({ ...f, jobId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700">
+                  <option value="">No specific job</option>
+                  {(((srv && srv.tbc) || []).map((jb) => ({ id: jb.id, label: "#" + jb.id + " " + jb.client })))
+                    .concat((((srv && srv.jobs) || []).map((jb) => ({ id: jb.id, label: "#" + jb.id + " " + jb.client + " (completed)" }))))
+                    .map((jb) => <option key={jb.id} value={jb.id}>{jb.label}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-gray-500 mb-1">Hours</div>
+                  <input type="number" min="0" step="0.25" value={hoursForm.hours} onChange={(e) => setHoursForm((f) => ({ ...f, hours: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-gray-500 mb-1">Date</div>
+                  <input value={hoursForm.when} placeholder="today" onChange={(e) => setHoursForm((f) => ({ ...f, when: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Note (optional)</div>
+                <input value={hoursForm.note} onChange={(e) => setHoursForm((f) => ({ ...f, note: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+              </div>
+            </div>
+            <div className="flex justify-end pt-4 gap-2">
+              <button onClick={() => setHoursForm(null)}
+                className="px-4 py-2 rounded-lg text-sm font-bold text-gray-500 hover:bg-[#d9f0dd]">Cancel</button>
+              <button onClick={() => saveHours()}
+                className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: CONFIG.accent }}>
+                Save hours
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* v7 pay-employee modal: writes the Payroll tab via payEmployee */}
+      {payEmp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPayEmp(null)}>
+          <div className="w-full max-w-sm rounded-xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <div className="font-bold">Pay {payEmp.name}</div>
+                <div className="text-xs text-gray-400">Recorded in the Payroll tab of the sheet</div>
+              </div>
+              <button onClick={() => setPayEmp(null)} className="text-gray-300 hover:text-gray-500 text-xl leading-none">&times;</button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Amount ($)</div>
+                <input type="number" min="0" step="0.01" value={payEmp.amount} onChange={(e) => setPayEmp((f) => ({ ...f, amount: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-gray-500 mb-1">Check / reference no. (optional)</div>
+                <input value={payEmp.checkNo} onChange={(e) => setPayEmp((f) => ({ ...f, checkNo: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm focus:outline-none focus:border-green-700" />
+              </div>
+            </div>
+            <div className="flex justify-end pt-4 gap-2">
+              <button onClick={() => setPayEmp(null)}
+                className="px-4 py-2 rounded-lg text-sm font-bold text-gray-500 hover:bg-[#d9f0dd]">Cancel</button>
+              <button onClick={() => savePayEmp()}
+                className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: CONFIG.accent }}>
+                Record payment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* record-payment modal: how the client paid (cash, check, or card) */}
       {payModal && payModal.invoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPayModal(null)}>
@@ -3056,7 +3282,7 @@ function Console({ section = "dashboard", go }) {
                 <div className="text-xs font-semibold text-gray-500 mb-1">Payment method</div>
                 <select value={payModal.method} onChange={(e) => setPayModal((p) => ({ ...p, method: e.target.value }))}
                   className="w-full px-3 py-2 rounded-lg border border-black/10 text-sm bg-white focus:outline-none focus:border-green-700">
-                  {["Cash", "Check", "Card (Stripe)"].map((m) => <option key={m}>{m}</option>)}
+                  {["Cash", "Check", "Card (Square)"].map((m) => <option key={m}>{m}</option>)}
                 </select>
               </div>
               <div>
@@ -3067,8 +3293,8 @@ function Console({ section = "dashboard", go }) {
               <div className="flex justify-end gap-2 pt-2">
                 {payModal.invoice.payLink && (
                   <a href={payModal.invoice.payLink} target="_blank" rel="noopener noreferrer"
-                    className="px-4 py-2 rounded-lg text-sm font-bold text-white" style={{ background: "#635bff" }}>
-                    Open Stripe link
+                    className="px-4 py-2 rounded-lg text-sm font-bold text-white" style={{ background: "#2e7d32" }}>
+                    Open Square link
                   </a>
                 )}
                 <button
@@ -3154,7 +3380,7 @@ export default function App() {
     { name: "Calendar", page: "calendar" },
     { name: "Map", page: "map" },
     { name: "Inbox", children: ["Quote requests", "Scheduled jobs", "Pending invoices", "Filled invoices"] },
-    { name: "Finances", children: ["Invoices", "Payroll", "Expenses", "Taxes", "Reports"] },
+    { name: "Finances", children: ["Invoices", "Payroll", "Expenses", "Taxes", "Reports", "Ads"] },
     { name: "Analytics", children: ["Website visits", "Ad campaigns"] },
     { name: "Records", children: ["Employees", "Inventory", "Clients"] },
     { name: "Legal", children: ["Contracts", "Licenses", "Policies"] },
