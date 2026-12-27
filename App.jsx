@@ -35,8 +35,8 @@ const CONFIG = {
      using the server's public actions (submitQuote, submitReview, visit).
      Leave empty to keep everything local in demo mode. */
   backendUrl: "https://script.google.com/macros/s/AKfycbyzqNkKU8gjtMlyUsJvoVF_Gz7WPtc_oN2T-LvwbOvSVstLG1W49pkzuSezh6Bvqa8-DA/exec", // LIVE backend
-  primary: "#14532d",
-  accent: "#16a34a",
+    primary: "#141814",
+  accent: "#c8f55a",
   services: [
     /* the real MJ's service list, taken from the current live site (Dec 2026) */
     { name: "Mowing", desc: "Weekly or biweekly mowing, trimming, and blow-down." },

@@ -1,3 +1,250 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ---------------------------------------------------------------
+   MJ editorial theme
+   Palette and type only. Layout, spacing and markup are unchanged.
+   Cream shell, ink rail, acid-lime accent, Segoe + Georgia pairing.
+   --------------------------------------------------------------- */
+
+:root {
+  --mj-shell: #ece9e0;
+  --mj-paper: #f7f4ec;
+  --mj-paper-deep: #efebdf;
+  --mj-ink: #141814;
+  --mj-rail: #0d1210;
+  --mj-acid: #c8f55a;
+  --mj-muted: #6f6f66;
+  --mj-soft: #8d8e82;
+  --mj-line: rgba(20, 24, 20, 0.12);
+  --mj-line-soft: rgba(20, 24, 20, 0.08);
+  --mj-hover: #e7e3d7;
+  --mj-serif: Georgia, "Times New Roman", serif;
+  --mj-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    "Helvetica Neue", Arial, sans-serif;
+  --mj-display: "Segoe UI Variable Display", "Segoe UI", system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+html {
+  background: var(--mj-shell);
+}
+
+body {
+  background: var(--mj-shell);
+  color: var(--mj-ink);
+  font-family: var(--mj-sans);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Display type: medium weight, tight tracking, serif for quoted copy. */
+h1,
+h2 {
+  font-family: var(--mj-display);
+  font-weight: 500 !important;
+  letter-spacing: -0.045em;
+}
+
+h3 {
+  letter-spacing: -0.02em;
+}
+
+em,
+.italic {
+  font-family: var(--mj-serif);
+}
+
+::selection {
+  background: var(--mj-acid);
+  color: #10150f;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9a9a8c;
+}
+
+/* Shell surfaces */
+#root > div {
+  background-color: var(--mj-shell) !important;
+  color: var(--mj-ink);
+}
+
+.bg-white {
+  background-color: var(--mj-paper);
+}
+
+.bg-white\/80 {
+  background-color: rgba(247, 244, 236, 0.92);
+}
+
+.bg-white\/70 {
+  background-color: rgba(247, 244, 236, 0.84);
+}
+
+.bg-white\/60 {
+  background-color: rgba(247, 244, 236, 0.76);
+}
+
+.bg-stone-100 {
+  background-color: var(--mj-paper-deep);
+}
+
+.bg-stone-700 {
+  background-color: var(--mj-ink);
+}
+
+.bg-\[\#f0f7f1\] {
+  background-color: #f1eedf;
+}
+
+.bg-\[\#d9f0dd\] {
+  background-color: var(--mj-hover);
+}
+
+.hover\:bg-\[\#d9f0dd\]:hover {
+  background-color: var(--mj-hover);
+}
+
+.hover\:bg-\[\#c8ebcf\]:hover {
+  background-color: #e0dccd;
+}
+
+/* Warm neutrals */
+.text-stone-900 {
+  color: var(--mj-ink);
+}
+
+.text-stone-800 {
+  color: #242821;
+}
+
+.text-stone-700,
+.text-gray-800,
+.text-gray-700 {
+  color: #3a3d35;
+}
+
+.text-stone-600,
+.text-gray-600 {
+  color: #5d5f55;
+}
+
+.text-stone-500,
+.text-gray-500 {
+  color: var(--mj-muted);
+}
+
+.text-stone-400,
+.text-gray-400 {
+  color: var(--mj-soft);
+}
+
+.text-gray-300 {
+  color: #d8d3c4;
+}
+
+/* Hairlines */
+.border-black\/5 {
+  border-color: var(--mj-line-soft);
+}
+
+.border-black\/10 {
+  border-color: var(--mj-line);
+}
+
+.border-gray-200,
+.border-gray-200\/60 {
+  border-color: var(--mj-line);
+}
+
+.border-gray-400 {
+  border-color: #a6a293;
+}
+
+.focus\:border-gray-400:focus {
+  border-color: #a6a293;
+}
+
+.focus\:border-green-700:focus {
+  border-color: #78a52c;
+}
+
+.accent-green-700 {
+  accent-color: #78a52c;
+}
+
+/* Ink rail */
+aside.bg-white {
+  background-color: var(--mj-rail) !important;
+  border-right-color: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff;
+}
+
+aside .border-black\/5 {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+aside .text-gray-800,
+aside .text-stone-900,
+aside .text-gray-700 {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+aside .text-gray-600 {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+aside .text-gray-500,
+aside .text-gray-400 {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+aside .hover\:bg-\[\#d9f0dd\]:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+aside nav .bg-white {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+aside nav .shadow-sm {
+  box-shadow: none;
+}
+
+/* The menu button keeps its acid fill when closed and turns white when open. */
+aside button[title="Menu"]:not([style*="background"]) span {
+  color: #ffffff !important;
+}
+
+/* Owner access dialog stays a light card inside the dark rail. */
+aside .fixed {
+  color: var(--mj-ink);
+}
+
+aside .fixed .bg-white {
+  background-color: var(--mj-paper) !important;
+}
+
+aside .fixed .text-gray-500,
+aside .fixed .text-gray-400 {
+  color: var(--mj-muted) !important;
+}
+
+aside .fixed .text-gray-700,
+aside .fixed .text-gray-800 {
+  color: var(--mj-ink) !important;
+}
+
+/* Acid surfaces take ink text, never white. */
+button[style*="rgb(200, 245, 90)"],
+button[style*="rgb(200, 245, 90)"] *,
+span[style*="rgb(200, 245, 90)"],
+span[style*="rgb(200, 245, 90)"] * {
+  color: #10150f !important;
+}
